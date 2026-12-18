@@ -1,5 +1,6 @@
 package com.shieldaccueil;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
@@ -18,8 +19,10 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
@@ -132,8 +135,14 @@ public class MainActivity extends Activity {
     private TextView weatherView;
     private TextView updateBadge;
     private View sleepOverlay;
+    private GradientDrawable glowDrawable;
+    private int glowColor;
+    private ValueAnimator glowAnim;
     private FrameLayout saverOverlay;
     private TextView saverClock;
+    private TextView saverDate;
+    private TextView saverWeather;
+    private LinearLayout saverBox;
     private Bar storageBar;
     private Bar ramBar;
     private TextView storageText;
@@ -276,8 +285,13 @@ public class MainActivity extends Activity {
 
     private View buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#0A0C0F"));
+        root.setBackgroundColor(Color.BLACK);
         root.setClipChildren(false);
+
+        // Fond « ambilight » : une lueur qui prend la couleur de la tuile sélectionnée.
+        View glowView = new View(this);
+        initGlow(glowView);
+        root.addView(glowView, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -321,12 +335,29 @@ public class MainActivity extends Activity {
         saverOverlay = new FrameLayout(this);
         saverOverlay.setBackgroundColor(Color.BLACK);
         saverOverlay.setVisibility(View.GONE);
+        saverBox = new LinearLayout(this);
+        saverBox.setOrientation(LinearLayout.VERTICAL);
+        saverBox.setGravity(Gravity.CENTER_HORIZONTAL);
         saverClock = new TextView(this);
-        saverClock.setTextColor(0xFF4A5568);
-        saverClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 64);
-        saverClock.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        saverClock.setTextColor(0xFF7B8798);
+        saverClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 150);
+        saverClock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        saverClock.setIncludeFontPadding(false);
         saverClock.setGravity(Gravity.CENTER);
-        saverOverlay.addView(saverClock, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        saverBox.addView(saverClock, new LinearLayout.LayoutParams(-2, -2));
+        saverDate = new TextView(this);
+        saverDate.setTextColor(0xFF5B6678);
+        saverDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        saverDate.setGravity(Gravity.CENTER);
+        saverBox.addView(saverDate, new LinearLayout.LayoutParams(-2, -2));
+        saverWeather = new TextView(this);
+        saverWeather.setTextColor(0xFF4A5568);
+        saverWeather.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        saverWeather.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-2, -2);
+        swLp.topMargin = dp(10);
+        saverBox.addView(saverWeather, swLp);
+        saverOverlay.addView(saverBox, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         root.addView(saverOverlay, new FrameLayout.LayoutParams(-1, -1));
         return root;
     }
@@ -366,7 +397,7 @@ public class MainActivity extends Activity {
         weatherView.setForeground(ring(100));
         weatherView.setFocusable(true);
         weatherView.setClickable(true);
-        weatherView.setOnClickListener(v -> cityDialog());
+        weatherView.setOnClickListener(v -> forecastDialog());
         focusZoom(weatherView, 1.06f);
         LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(-2, -2);
         wLp.leftMargin = dp(18);
@@ -375,27 +406,53 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        addPill(bar, "Recherche", 0xFF2B6CB0, false, v -> openSearch());
-        addPill(bar, "Réseau", 0xFF2F855A, false, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
-        addPill(bar, "Réglages", 0xFF4A5568, false, v -> openSettings(Settings.ACTION_SETTINGS));
-        addPill(bar, "Mise à jour", 0xFFB7791F, true, v -> checkUpdate(false));
-        addPill(bar, "Veille", 0xFF6B4FBB, false, v -> sleepDialog());
+        addPill(bar, "Recherche", R.drawable.ic_search, 0xFF5AA9FF, false, v -> openSearch());
+        addPill(bar, "Réseau", R.drawable.ic_wifi, 0xFF4ADE80, false, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
+        addPill(bar, "Réglages", R.drawable.ic_settings, 0xFFCBD5E1, false, v -> openSettings(Settings.ACTION_SETTINGS));
+        addPill(bar, "Mise à jour", R.drawable.ic_download, 0xFFFBBF24, true, v -> checkUpdate(false));
+        addPill(bar, "Veille", R.drawable.ic_moon, 0xFFA78BFA, false, v -> sleepDialog());
         return bar;
     }
 
-    private void addPill(LinearLayout bar, String text, int color, boolean withBadge, View.OnClickListener click) {
-        TextView b = new TextView(this);
-        b.setText(text);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        b.setSingleLine(true);
-        b.setPadding(dp(13), dp(8), dp(13), dp(8));
-        b.setBackground(grad(color, 100));
-        b.setForeground(ring(100));
+    /** Bouton rond en verre : seule l'icône est visible, le nom se déplie quand il a le focus. */
+    private void addPill(LinearLayout bar, String text, int iconRes, int accent, boolean withBadge,
+                         View.OnClickListener click) {
+        final LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setGravity(Gravity.CENTER);
+        b.setMinimumHeight(dp(38));
+        b.setMinimumWidth(dp(38));
+        b.setPadding(dp(9), 0, dp(9), 0);
+        b.setBackground(glassBg(false));
+
+        final ImageView ic = new ImageView(this);
+        ic.setImageResource(iconRes);
+        ic.setColorFilter(accent);
+        b.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        final TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(0xFF0D0F12);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setSingleLine(true);
+        t.setVisibility(View.GONE);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+        tlp.leftMargin = dp(6);
+        b.addView(t, tlp);
+
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(click);
-        focusZoom(b, 1.08f);
+        b.setOutlineProvider(null);
+        b.setOnFocusChangeListener((v, focused) -> {
+            b.setBackground(glassBg(focused));
+            ic.setColorFilter(focused ? 0xFF0D0F12 : accent);
+            t.setVisibility(focused ? View.VISIBLE : View.GONE);
+            b.setTranslationZ(focused ? dp(4) : 0);
+            b.animate().setStartDelay(0).scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
+                    .setDuration(110).start();
+        });
 
         FrameLayout wrap = new FrameLayout(this);
         wrap.setClipChildren(false);
@@ -411,16 +468,29 @@ public class MainActivity extends Activity {
             GradientDrawable red = new GradientDrawable();
             red.setShape(GradientDrawable.OVAL);
             red.setColor(0xFFE53E3E);
-            red.setStroke(dp(2), Color.parseColor("#0A0C0F"));
+            red.setStroke(dp(2), Color.BLACK);
             updateBadge.setBackground(red);
             updateBadge.setVisibility(View.GONE);
-            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.END);
-            blp.setMargins(0, -dp(8), -dp(6), 0);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP | Gravity.END);
+            blp.setMargins(0, -dp(7), -dp(5), 0);
             wrap.addView(updateBadge, blp);
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.leftMargin = dp(8);
         bar.addView(wrap, lp);
+    }
+
+    /** Fond en verre : translucide au repos, blanc quand le bouton est sélectionné. */
+    private GradientDrawable glassBg(boolean focused) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(100));
+        if (focused) {
+            g.setColor(Color.WHITE);
+        } else {
+            g.setColor(0x17FFFFFF);
+            g.setStroke(dp(1), 0x29FFFFFF);
+        }
+        return g;
     }
 
     private View buildColumn(int firstSlot) {
@@ -522,6 +592,10 @@ public class MainActivity extends Activity {
         addFootPill(f, "Vider le cache", v -> {
             toast("Choisis « Données en cache » pour tout vider");
             openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS);
+        });
+        addFootPill(f, "Màj applis", v -> {
+            toast("Dans le Play Store : profil, puis « Gérer les applis »");
+            launch("com.android.vending", "Play Store");
         });
         addFootPill(f, "Applis", v -> openSettings(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS));
         return f;
@@ -707,13 +781,16 @@ public class MainActivity extends Activity {
     /** L'horloge change de place chaque minute pour ne pas marquer l'écran. */
     private void moveSaverClock(Date now) {
         saverClock.setText(timeFmt.format(now));
+        String d = dateFmt.format(now);
+        saverDate.setText(d.substring(0, 1).toUpperCase(Locale.FRENCH) + d.substring(1));
+        saverWeather.setText(weatherView.getText());
         int[] gravities = {Gravity.CENTER, Gravity.TOP | Gravity.START, Gravity.BOTTOM | Gravity.END,
                 Gravity.TOP | Gravity.END, Gravity.BOTTOM | Gravity.START};
         int minute = (int) ((now.getTime() / 60000L) % gravities.length);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) saverClock.getLayoutParams();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) saverBox.getLayoutParams();
         lp.gravity = gravities[minute];
         lp.setMargins(dp(80), dp(60), dp(80), dp(60));
-        saverClock.setLayoutParams(lp);
+        saverBox.setLayoutParams(lp);
     }
 
     // ------------------------------------------------------------------ tuiles
@@ -744,7 +821,7 @@ public class MainActivity extends Activity {
             setClipChildren(false);
             setBackground(card(color, radius, false));
             setForeground(ring(radius));
-            focusZoom(this, big ? 1.04f : 1.07f);
+            focusZoom(this, big ? 1.04f : 1.07f, () -> setGlow(color));
 
             int pad = dp(big ? 18 : 10);
             int chipSize = dp(big ? 52 : 34);
@@ -1217,11 +1294,37 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String json = httpGet("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-                        + "&current=temperature_2m,weather_code&timezone=auto");
+                        + "&current=temperature_2m,weather_code"
+                        + "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto");
                 JSONObject cur = new JSONObject(json).getJSONObject("current");
                 long t = Math.round(cur.getDouble("temperature_2m"));
                 String text = t + "°  " + weatherText(cur.getInt("weather_code")) + "  ·  " + city;
-                prefs.edit().putString("weather", text).apply();
+                StringBuilder fc = new StringBuilder();
+                try {
+                    JSONObject daily = new JSONObject(json).getJSONObject("daily");
+                    JSONArray days = daily.getJSONArray("time");
+                    JSONArray codes = daily.getJSONArray("weather_code");
+                    JSONArray tmax = daily.getJSONArray("temperature_2m_max");
+                    JSONArray tmin = daily.getJSONArray("temperature_2m_min");
+                    SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd", Locale.FRENCH);
+                    SimpleDateFormat out = new SimpleDateFormat("EEEE", Locale.FRENCH);
+                    for (int i = 0; i < days.length(); i++) {
+                        String name;
+                        if (i == 0) name = "Aujourd'hui";
+                        else if (i == 1) name = "Demain";
+                        else {
+                            name = out.format(in.parse(days.getString(i)));
+                            name = name.substring(0, 1).toUpperCase(Locale.FRENCH) + name.substring(1);
+                        }
+                        if (i > 0) fc.append('\n');
+                        fc.append(name).append('|').append(weatherText(codes.getInt(i))).append('|')
+                                .append(Math.round(tmin.getDouble(i))).append("° / ")
+                                .append(Math.round(tmax.getDouble(i))).append('°');
+                    }
+                } catch (Exception ignored) {
+                    fc.setLength(0);
+                }
+                prefs.edit().putString("weather", text).putString("forecast", fc.toString()).apply();
                 runOnUiThread(() -> weatherView.setText(text));
             } catch (Exception e) {
                 lastWeather = System.currentTimeMillis() - WEATHER_EVERY_MS + 5 * 60 * 1000L; // on réessaie dans 5 min
@@ -1241,6 +1344,45 @@ public class MainActivity extends Activity {
         if (code >= 85 && code <= 86) return "Averses de neige";
         if (code >= 95) return "Orage";
         return "Variable";
+    }
+
+    /** Prévisions : aujourd'hui + 3 jours, avec un bouton pour changer de ville. */
+    private void forecastDialog() {
+        String fc = prefs.getString("forecast", "");
+        if (fc.isEmpty()) {
+            cityDialog();
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), dp(4));
+        for (String line : fc.split("\n")) {
+            String[] p = line.split("\\|");
+            if (p.length < 3) continue;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(7), 0, dp(7));
+            row.addView(forecastCell(p[0], 15, true), new LinearLayout.LayoutParams(dp(130), -2));
+            row.addView(forecastCell(p[1], 15, false), new LinearLayout.LayoutParams(dp(150), -2));
+            row.addView(forecastCell(p[2], 15, true), new LinearLayout.LayoutParams(-2, -2));
+            box.addView(row);
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Météo · " + cityName())
+                .setView(box)
+                .setPositiveButton("Changer de ville", (d, w) -> cityDialog())
+                .setNegativeButton("Fermer", null)
+                .show();
+    }
+
+    private TextView forecastCell(String text, int sp, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(bold ? Color.WHITE : 0xFFB8C0CC);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return t;
     }
 
     /** Choix de la ville : on tape un nom, la liste vient d'Open-Meteo. */
@@ -1331,7 +1473,7 @@ public class MainActivity extends Activity {
             if (pos >= found.size()) return;
             String[] c = found.get(pos);
             prefs.edit().putString("city_name", c[0]).putString("city_lat", c[1])
-                    .putString("city_lon", c[2]).remove("weather").apply();
+                    .putString("city_lon", c[2]).remove("weather").remove("forecast").apply();
             dialog.dismiss();
             weatherView.setText("--°  " + c[0]);
             fetchWeather();
@@ -1356,15 +1498,30 @@ public class MainActivity extends Activity {
                 Math.round(Color.blue(a) * (1 - t) + Color.blue(b) * t));
     }
 
-    /** Carte à dégradé diagonal : la couleur de l'appli s'éteint vers un noir bleuté, avec un fin liseré clair. */
-    private GradientDrawable card(int color, int radiusDp, boolean dashed) {
+    /** Carte de verre : dégradé de la couleur de l'appli, translucide (l'ambilight passe derrière), reflet glossy en haut. */
+    private Drawable card(int color, int radiusDp, boolean dashed) {
         int dark = Color.parseColor("#0E1116");
-        int[] colors = {blend(color, Color.WHITE, 0.10f), blend(color, dark, 0.55f), dark};
+        int[] colors = dashed
+                ? new int[]{0x1AFFFFFF, 0x0DFFFFFF}
+                : new int[]{withAlpha(blend(color, Color.WHITE, 0.10f), 0xB0),
+                            withAlpha(blend(color, dark, 0.55f), 0x78),
+                            withAlpha(dark, 0x50)};
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
         g.setCornerRadius(dp(radiusDp));
-        if (dashed) g.setStroke(dp(2), 0xFF3A424E, dp(6), dp(4));
-        else g.setStroke(dp(1), 0x26FFFFFF);
-        return g;
+        if (dashed) g.setStroke(dp(2), 0x40FFFFFF, dp(6), dp(4));
+        else g.setStroke(dp(1), 0x33FFFFFF);
+        if (dashed) return g;
+        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x38FFFFFF, 0x00FFFFFF});
+        gloss.setCornerRadius(dp(radiusDp));
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{g, gloss});
+        ld.setLayerHeight(1, dp(radiusDp * 3));
+        ld.setLayerGravity(1, Gravity.TOP);
+        return ld;
+    }
+
+    private static int withAlpha(int c, int a) {
+        return (a << 24) | (c & 0x00FFFFFF);
     }
 
     /** Fond en dégradé simple pour les boutons du bandeau et du pied de page. */
@@ -1391,11 +1548,45 @@ public class MainActivity extends Activity {
 
     /** Léger agrandissement quand la vue a le focus (animation très légère). */
     private void focusZoom(View v, float scale) {
+        focusZoom(v, scale, null);
+    }
+
+    private void focusZoom(View v, float scale, Runnable onFocus) {
         v.setOutlineProvider(null);
         v.setOnFocusChangeListener((view, focused) -> {
             view.setTranslationZ(focused ? dp(4) : 0);
             view.animate().setStartDelay(0).scaleX(focused ? scale : 1f).scaleY(focused ? scale : 1f)
                     .setDuration(110).start();
+            if (focused && onFocus != null) onFocus.run();
         });
+    }
+
+    // ------------------------------------------------------------------ fond ambilight
+
+    /** Lueur douce derrière les tuiles : un seul dégradé dessiné par le système, sans image. */
+    private void initGlow(View v) {
+        glowDrawable = new GradientDrawable();
+        glowDrawable.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowDrawable.setGradientCenter(0.5f, 0.58f);
+        glowDrawable.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 0.55f);
+        applyGlow(BIG_COLOR[0]);
+        v.setBackground(new LayerDrawable(new Drawable[]{new ColorDrawable(0xFF000000), glowDrawable}));
+    }
+
+    private void applyGlow(int c) {
+        glowColor = c;
+        int rgb = c & 0x00FFFFFF;
+        glowDrawable.setColors(new int[]{rgb | 0x66000000, rgb});
+    }
+
+    /** Fait glisser la lueur vers la couleur de la tuile sélectionnée (un quart de seconde). */
+    private void setGlow(int target) {
+        if (glowDrawable == null || target == glowColor) return;
+        if (glowAnim != null) glowAnim.cancel();
+        ValueAnimator a = ValueAnimator.ofArgb(glowColor, target);
+        a.setDuration(350);
+        a.addUpdateListener(an -> applyGlow((Integer) an.getAnimatedValue()));
+        a.start();
+        glowAnim = a;
     }
 }

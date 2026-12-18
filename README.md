@@ -15,6 +15,12 @@ Un écran d'accueil léger pour NVIDIA Shield TV (Android TV) : bandeau avec heu
    `https://github.com/madebyshiftfr/shield-accueil/raw/main/dist/Accueil-Shield.apk`
 4. Installer.
 
+## Mettre à jour
+
+Dans l'appli, bouton **Mise à jour** du bandeau : elle compare la version avec `dist/version.txt`,
+télécharge `dist/Accueil-Shield.apk` et lance l'installation.
+Au premier usage, la Shield demande d'autoriser l'appli à installer des applis.
+
 ## Démarrer à la place de l'accueil Android (une seule fois)
 
 Depuis un ordinateur sur le même Wi-Fi, avec le débogage USB / réseau activé sur la Shield :

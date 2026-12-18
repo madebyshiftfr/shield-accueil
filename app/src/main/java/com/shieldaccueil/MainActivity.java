@@ -2,6 +2,14 @@ package com.shieldaccueil;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
+import android.graphics.Outline;
+import android.view.ViewOutlineProvider;
+import java.io.InputStream;
+import java.io.OutputStream;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -72,6 +80,15 @@ public class MainActivity extends Activity {
             "com.plexapp.android", "", "tv.twitch.android.app", PLAY_STORE, "tv.molotov.app", "", "", ""};
     private static final String[] SMALL_NAME = {"Plex", "Free TV", "Twitch", "Play Store", "Molotov", "", "", ""};
 
+    // Couleurs des petites tuiles (slots 4 à 11)
+    private static final int[] SMALL_COLOR = {
+            0xFFB7791F, 0xFF2F855A, 0xFF6B4FBB, 0xFF2B6CB0, 0xFF0E7C7B, 0xFFB83280, 0xFF4C51BF, 0xFF8A5A2B};
+
+    // Mise à jour depuis le dépôt GitHub public
+    private static final String UPDATE_BASE =
+            "https://raw.githubusercontent.com/madebyshiftfr/shield-accueil/main/dist/";
+    private static final String ACTION_INSTALL = "com.shieldaccueil.INSTALL_RESULT";
+
     private static final int SLOT_COUNT = 12; // 0..3 grosses, 4..7 gauche, 8..11 droite
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -85,7 +102,7 @@ public class MainActivity extends Activity {
     private long lastWeather = 0;
 
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.FRENCH);
-    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE d MMMM", Locale.FRENCH);
+    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE'\\n'd MMMM", Locale.FRENCH);
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -110,7 +127,41 @@ public class MainActivity extends Activity {
         pm = getPackageManager();
         setContentView(buildUi());
         showCachedWeather();
+        registerReceiver(installReceiver, new IntentFilter(ACTION_INSTALL));
     }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        try {
+            unregisterReceiver(installReceiver);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Résultat de l'installation d'une mise à jour. */
+    private final BroadcastReceiver installReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(confirm);
+                }
+            } else if (status == PackageInstaller.STATUS_FAILURE_CONFLICT
+                    || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
+                new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle("Mise à jour impossible")
+                        .setMessage("La nouvelle version n'a pas la même signature. Désinstalle « Accueil » puis réinstalle-le avec Downloader (tes tuiles seront réinitialisées).")
+                        .setPositiveButton("OK", null)
+                        .show();
+            } else if (status != PackageInstaller.STATUS_SUCCESS) {
+                toast("Installation interrompue");
+            }
+        }
+    };
 
     @Override
     protected void onResume() {
@@ -213,43 +264,47 @@ public class MainActivity extends Activity {
 
         dateView = new TextView(this);
         dateView.setTextColor(Color.parseColor("#9AA4B2"));
-        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(-2, -2);
-        dateLp.leftMargin = dp(18);
+        dateLp.leftMargin = dp(14);
         bar.addView(dateView, dateLp);
 
         weatherView = new TextView(this);
         weatherView.setTextColor(Color.parseColor("#EEF1F5"));
-        weatherView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        weatherView.setPadding(dp(16), dp(8), dp(16), dp(8));
-        weatherView.setBackground(shape(Color.parseColor("#1B2028"), 100, false));
+        weatherView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        weatherView.setSingleLine(true);
+        weatherView.setPadding(dp(14), dp(7), dp(14), dp(7));
+        weatherView.setBackground(grad(Color.parseColor("#2B6CB0"), 100));
         LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(-2, -2);
-        wLp.leftMargin = dp(24);
+        wLp.leftMargin = dp(18);
         bar.addView(weatherView, wLp);
 
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        addPill(bar, "Recherche", v -> openSearch());
-        addPill(bar, "Réseau", v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
-        addPill(bar, "Réglages", v -> openSettings(Settings.ACTION_SETTINGS));
-        addPill(bar, "Veille", v -> showSleep());
+        addPill(bar, "Recherche", 0xFF2B6CB0, v -> openSearch());
+        addPill(bar, "Réseau", 0xFF2F855A, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
+        addPill(bar, "Réglages", 0xFF4A5568, v -> openSettings(Settings.ACTION_SETTINGS));
+        addPill(bar, "Mise à jour", 0xFFB7791F, v -> checkUpdate());
+        addPill(bar, "Veille", 0xFF6B4FBB, v -> showSleep());
         return bar;
     }
 
-    private void addPill(LinearLayout bar, String text, View.OnClickListener click) {
+    private void addPill(LinearLayout bar, String text, int color, View.OnClickListener click) {
         TextView b = new TextView(this);
         b.setText(text);
-        b.setTextColor(Color.parseColor("#EEF1F5"));
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        b.setPadding(dp(18), dp(9), dp(18), dp(9));
-        b.setBackground(stateShape(Color.parseColor("#1B2028"), Color.parseColor("#2A313C"), 100));
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setSingleLine(true);
+        b.setPadding(dp(13), dp(8), dp(13), dp(8));
+        b.setBackground(grad(color, 100));
+        b.setForeground(ring(100));
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(click);
-        focusZoom(b, 1.06f);
+        focusZoom(b, 1.08f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.leftMargin = dp(10);
+        lp.leftMargin = dp(8);
         bar.addView(b, lp);
     }
 
@@ -260,7 +315,7 @@ public class MainActivity extends Activity {
         col.setClipToPadding(false);
         for (int k = 0; k < 4; k++) {
             int slot = firstSlot + k;
-            tiles[slot] = new Tile(slot, false, Color.parseColor("#1B2028"));
+            tiles[slot] = new Tile(slot, false, SMALL_COLOR[slot - 4]);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1f);
             lp.setMargins(dp(8), dp(8), dp(8), dp(8));
             col.addView(tiles[slot], lp);
@@ -290,10 +345,16 @@ public class MainActivity extends Activity {
         return center;
     }
 
-    /** Une tuile : icône en haut à gauche, nom en bas à gauche. */
+    /**
+     * Une tuile : fond en dégradé de couleur. Si l'appli fournit sa bannière Android TV,
+     * elle remplit la tuile ; sinon on affiche son icône et son nom.
+     */
     private class Tile extends FrameLayout {
         final int slot;
         final boolean big;
+        final int color;
+        final int radius;
+        final ImageView banner;
         final ImageView icon;
         final TextView label;
 
@@ -301,22 +362,38 @@ public class MainActivity extends Activity {
             super(MainActivity.this);
             this.slot = slot;
             this.big = big;
+            this.color = color;
+            this.radius = big ? 18 : 14;
             setFocusable(true);
             setClickable(true);
             setLongClickable(true);
             setClipChildren(false);
-            setBackground(stateShape(color, big ? color : Color.parseColor("#2A313C"), big ? 18 : 14));
-            focusZoom(this, big ? 1.04f : 1.06f);
+            setBackground(grad(color, radius));
+            setForeground(ring(radius));
+            focusZoom(this, big ? 1.04f : 1.07f);
+
+            banner = new ImageView(MainActivity.this);
+            banner.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            banner.setVisibility(GONE);
+            banner.setClipToOutline(true);
+            final float r = dp(radius);
+            banner.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+                }
+            });
+            addView(banner, new FrameLayout.LayoutParams(-1, -1));
 
             int pad = dp(big ? 18 : 10);
             icon = new ImageView(MainActivity.this);
-            int size = dp(big ? 56 : 36);
+            int size = dp(big ? 64 : 40);
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
             ilp.setMargins(pad, pad, 0, 0);
             addView(icon, ilp);
 
             label = new TextView(MainActivity.this);
-            label.setTextColor(big ? Color.WHITE : Color.parseColor("#EEF1F5"));
+            label.setTextColor(Color.WHITE);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 28 : 15);
             label.setTypeface(Typeface.create("sans-serif-medium", big ? Typeface.BOLD : Typeface.NORMAL));
             label.setMaxLines(2);
@@ -336,31 +413,61 @@ public class MainActivity extends Activity {
             });
         }
 
+        private void showText(CharSequence text, boolean withIcon, Drawable ic, int bg) {
+            banner.setVisibility(GONE);
+            banner.setImageDrawable(null);
+            setBackground(grad(bg, radius));
+            icon.setVisibility(withIcon ? VISIBLE : GONE);
+            icon.setImageDrawable(ic);
+            label.setVisibility(VISIBLE);
+            label.setText(text);
+        }
+
         void bind(String pkg) {
+            int empty = Color.parseColor("#1B2028");
             if (pkg.isEmpty() && !prefs.contains("slot" + slot) && !defaultName(slot).isEmpty()) {
                 // Préréglage pas encore installé : on montre son nom.
-                icon.setImageDrawable(null);
-                label.setText(defaultName(slot));
-                label.setTextColor(Color.parseColor("#EEF1F5"));
+                label.setTextColor(Color.WHITE);
+                showText(defaultName(slot), false, null, color);
                 return;
             }
             if (pkg.isEmpty()) {
-                icon.setImageDrawable(null);
-                label.setText("+  Ajouter");
                 label.setTextColor(Color.parseColor("#9AA4B2"));
+                showText("+  Ajouter", false, null, empty);
                 return;
             }
-            label.setTextColor(big ? Color.WHITE : Color.parseColor("#EEF1F5"));
+            label.setTextColor(Color.WHITE);
             try {
                 android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                label.setText(pm.getApplicationLabel(ai));
-                icon.setImageDrawable(pm.getApplicationIcon(ai));
+                Drawable b = loadBanner(pkg);
+                if (b != null) {
+                    setBackground(grad(color, radius));
+                    banner.setImageDrawable(b);
+                    banner.setVisibility(VISIBLE);
+                    icon.setVisibility(GONE);
+                    label.setVisibility(GONE);
+                } else {
+                    showText(pm.getApplicationLabel(ai), true, pm.getApplicationIcon(ai), color);
+                }
             } catch (PackageManager.NameNotFoundException e) {
                 // Appli pas installée : on garde le nom prévu, un appui ouvre le Play Store.
-                icon.setImageDrawable(null);
                 String dn = defaultName(slot);
-                label.setText(!dn.isEmpty() && !prefs.contains("slot" + slot) ? dn : pkg);
+                showText(!dn.isEmpty() && !prefs.contains("slot" + slot) ? dn : pkg, false, null, color);
             }
+        }
+    }
+
+    /** Bannière officielle de l'appli pour Android TV (celle de l'accueil d'origine), si elle en a une. */
+    private Drawable loadBanner(String pkg) {
+        try {
+            Intent li = pm.getLeanbackLaunchIntentForPackage(pkg);
+            if (li != null && li.getComponent() != null) {
+                Drawable d = pm.getActivityBanner(li.getComponent());
+                if (d != null) return d;
+            }
+            return pm.getApplicationBanner(pkg);
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -512,6 +619,15 @@ public class MainActivity extends Activity {
     }
 
     private void openStore(String pkg, String name) {
+        if (pkg.equals(BIG_PKG[1])) {
+            // SmartTube n'est pas dans le Play Store : il s'installe avec Downloader.
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("SmartTube n'est pas installée")
+                    .setMessage("SmartTube n'existe pas sur le Play Store. Ouvre Downloader et tape le code 28544, ou l'adresse github.com/yuliskov/SmartTube/releases, puis installe-la. La tuile fonctionnera ensuite toute seule.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
         try {
             // Préréglage sans package sûr : on cherche par nom dans le Play Store.
             Uri uri = pkg.isEmpty() ? Uri.parse("market://search?q=" + Uri.encode(name))
@@ -559,6 +675,98 @@ public class MainActivity extends Activity {
         if (sleepOverlay != null && sleepOverlay.getVisibility() == View.VISIBLE) {
             sleepOverlay.setVisibility(View.GONE);
             tiles[0].requestFocus();
+        }
+    }
+
+    // ------------------------------------------------------------------ mise à jour
+
+    private void checkUpdate() {
+        toast("Recherche de mise à jour…");
+        new Thread(() -> {
+            try {
+                int remote = Integer.parseInt(httpGet(UPDATE_BASE + "version.txt").trim());
+                int local = (int) pm.getPackageInfo(getPackageName(), 0).getLongVersionCode();
+                runOnUiThread(() -> {
+                    if (remote > local) askInstall();
+                    else toast("Déjà à jour");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Mise à jour impossible : vérifie la connexion"));
+            }
+        }).start();
+    }
+
+    private void askInstall() {
+        if (!pm.canRequestPackageInstalls()) {
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("Autorisation nécessaire")
+                    .setMessage("Une nouvelle version est disponible. Autorise « Accueil » à installer des applis, puis reviens et appuie de nouveau sur Mise à jour.")
+                    .setPositiveButton("Ouvrir les réglages", (d, w) -> {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        } catch (Exception e) {
+                            toast("Réglages introuvables");
+                        }
+                    })
+                    .setNegativeButton("Plus tard", null)
+                    .show();
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Mise à jour disponible")
+                .setMessage("Télécharger et installer la nouvelle version ?")
+                .setPositiveButton("Installer", (d, w) -> downloadAndInstall())
+                .setNegativeButton("Plus tard", null)
+                .show();
+    }
+
+    private void downloadAndInstall() {
+        toast("Téléchargement…");
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(UPDATE_BASE + "Accueil-Shield.apk").openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(20000);
+                PackageInstaller installer = pm.getPackageInstaller();
+                PackageInstaller.SessionParams params =
+                        new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                int id = installer.createSession(params);
+                try (PackageInstaller.Session session = installer.openSession(id)) {
+                    try (InputStream in = c.getInputStream();
+                         OutputStream out = session.openWrite("update.apk", 0, -1)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        session.fsync(out);
+                    }
+                    Intent result = new Intent(ACTION_INSTALL).setPackage(getPackageName());
+                    PendingIntent pi = PendingIntent.getBroadcast(this, id, result,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                    session.commit(pi.getIntentSender());
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Téléchargement impossible"));
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
+    }
+
+    private String httpGet(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+            }
+            return sb.toString();
+        } finally {
+            c.disconnect();
         }
     }
 
@@ -634,6 +842,29 @@ public class MainActivity extends Activity {
         StateListDrawable sl = new StateListDrawable();
         sl.addState(new int[]{android.R.attr.state_focused}, shape(focusColor, radiusDp, true));
         sl.addState(new int[]{}, shape(color, radiusDp, false));
+        return sl;
+    }
+
+    /** Fond en dégradé de couleur (statique, très léger à dessiner). */
+    private GradientDrawable grad(int color, int radiusDp) {
+        int dark = Color.rgb((int) (Color.red(color) * 0.55f), (int) (Color.green(color) * 0.55f),
+                (int) (Color.blue(color) * 0.55f));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{color, dark});
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    /** Contour blanc affiché seulement quand la vue a le focus. */
+    private StateListDrawable ring(int radiusDp) {
+        GradientDrawable on = new GradientDrawable();
+        on.setColor(Color.TRANSPARENT);
+        on.setCornerRadius(dp(radiusDp));
+        on.setStroke(dp(3), Color.WHITE);
+        GradientDrawable off = new GradientDrawable();
+        off.setColor(Color.TRANSPARENT);
+        StateListDrawable sl = new StateListDrawable();
+        sl.addState(new int[]{android.R.attr.state_focused}, on);
+        sl.addState(new int[]{}, off);
         return sl;
     }
 

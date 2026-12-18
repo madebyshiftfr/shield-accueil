@@ -138,6 +138,8 @@ public class MainActivity extends Activity {
     private GradientDrawable glowDrawable;
     private int glowColor;
     private ValueAnimator glowAnim;
+    private GradientDrawable auroraA;
+    private GradientDrawable auroraB;
     private FrameLayout saverOverlay;
     private TextView saverClock;
     private TextView saverDate;
@@ -202,6 +204,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < SLOT_COUNT; i++) tiles[i].bind(slotPackage(i));
         handler.removeCallbacks(tick);
         handler.post(tick);
+        handler.removeCallbacks(auroraTick);
+        handler.post(auroraTick);
         if (getCurrentFocus() == null) tiles[0].requestFocus();
         if (!introPlayed) {
             introPlayed = true;
@@ -221,6 +225,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(auroraTick);
     }
 
     @Override
@@ -295,7 +300,7 @@ public class MainActivity extends Activity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(40), dp(22), dp(40), dp(12));
+        content.setPadding(dp(40), dp(22), dp(40), 0);
         content.setClipChildren(false);
         content.setClipToPadding(false);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
@@ -315,7 +320,9 @@ public class MainActivity extends Activity {
         body.addView(buildColumn(8), new LinearLayout.LayoutParams(0, -1, 1f));
 
         LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(-1, -2);
-        footLp.topMargin = dp(6);
+        footLp.topMargin = dp(12);
+        footLp.leftMargin = -dp(40);   // pleine largeur : on déborde du padding du contenu
+        footLp.rightMargin = -dp(40);
         content.addView(buildFooter(), footLp);
 
         // Écran noir (bouton Veille)
@@ -341,7 +348,7 @@ public class MainActivity extends Activity {
         saverClock = new TextView(this);
         saverClock.setTextColor(0xFF7B8798);
         saverClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 150);
-        saverClock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        saverClock.setTypeface(font(R.font.nunito_light));
         saverClock.setIncludeFontPadding(false);
         saverClock.setGravity(Gravity.CENTER);
         saverBox.addView(saverClock, new LinearLayout.LayoutParams(-2, -2));
@@ -374,7 +381,7 @@ public class MainActivity extends Activity {
         clockView = new TextView(this);
         clockView.setTextColor(Color.parseColor("#EEF1F5"));
         clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
-        clockView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        clockView.setTypeface(font(R.font.nunito_bold));
         clockView.setIncludeFontPadding(false);
         clockCol.addView(clockView);
 
@@ -406,11 +413,11 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        addPill(bar, "Recherche", R.drawable.ic_search, 0xFF5AA9FF, false, v -> openSearch());
-        addPill(bar, "Réseau", R.drawable.ic_wifi, 0xFF4ADE80, false, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
-        addPill(bar, "Réglages", R.drawable.ic_settings, 0xFFCBD5E1, false, v -> openSettings(Settings.ACTION_SETTINGS));
-        addPill(bar, "Mise à jour", R.drawable.ic_download, 0xFFFBBF24, true, v -> checkUpdate(false));
-        addPill(bar, "Veille", R.drawable.ic_moon, 0xFFA78BFA, false, v -> sleepDialog());
+        addPill(bar, "Recherche", R.drawable.ic_lc_search, 0xFFDCE2EC, false, v -> openSearch());
+        addPill(bar, "Réseau", R.drawable.ic_lc_wifi, 0xFFDCE2EC, false, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
+        addPill(bar, "Réglages", R.drawable.ic_lc_settings, 0xFFDCE2EC, false, v -> openSettings(Settings.ACTION_SETTINGS));
+        addPill(bar, "Mise à jour", R.drawable.ic_lc_download, 0xFFDCE2EC, true, v -> checkUpdate(false));
+        addPill(bar, "Veille", R.drawable.ic_lc_moon, 0xFFDCE2EC, false, v -> sleepDialog());
         return bar;
     }
 
@@ -434,7 +441,7 @@ public class MainActivity extends Activity {
         t.setText(text);
         t.setTextColor(0xFF0D0F12);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setTypeface(font(R.font.nunito_semibold));
         t.setSingleLine(true);
         t.setVisibility(View.GONE);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
@@ -463,7 +470,7 @@ public class MainActivity extends Activity {
             updateBadge.setText("1");
             updateBadge.setTextColor(Color.WHITE);
             updateBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            updateBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            updateBadge.setTypeface(font(R.font.nunito_bold));
             updateBadge.setGravity(Gravity.CENTER);
             GradientDrawable red = new GradientDrawable();
             red.setShape(GradientDrawable.OVAL);
@@ -502,7 +509,7 @@ public class MainActivity extends Activity {
             int slot = firstSlot + k;
             tiles[slot] = new Tile(slot, false, SMALL_COLOR[slot - 4]);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1f);
-            lp.setMargins(dp(8), dp(6), dp(8), dp(6));
+            lp.setMargins(dp(10), dp(8), dp(10), dp(8));
             col.addView(tiles[slot], lp);
         }
         return col;
@@ -522,7 +529,7 @@ public class MainActivity extends Activity {
                 int slot = r * 2 + c;
                 tiles[slot] = new Tile(slot, true, BIG_COLOR[slot]);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
-                lp.setMargins(dp(8), dp(6), dp(8), dp(6));
+                lp.setMargins(dp(10), dp(8), dp(10), dp(8));
                 row.addView(tiles[slot], lp);
             }
             center.addView(row, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -567,8 +574,8 @@ public class MainActivity extends Activity {
         f.setOrientation(LinearLayout.HORIZONTAL);
         f.setGravity(Gravity.CENTER_VERTICAL);
         f.setClipChildren(false);
-        f.setPadding(dp(16), dp(7), dp(10), dp(7));
-        f.setBackground(card(0xFF8892A6, 100, false));
+        f.setPadding(dp(48), dp(9), dp(40), dp(9));
+        f.setBackground(footerBg());
 
         storageBar = new Bar(this);
         storageText = footText();
@@ -628,25 +635,31 @@ public class MainActivity extends Activity {
     }
 
     private void addFootPill(LinearLayout f, String text, View.OnClickListener click) {
-        int accent;
+        int iconRes;
         switch (text) {
-            case "Libérer la RAM": accent = 0xFF4ADE80; break;
-            case "Vider le cache": accent = 0xFFFBBF24; break;
-            case "Màj applis": accent = 0xFF5AA9FF; break;
-            default: accent = 0xFFA78BFA;
+            case "Libérer la RAM": iconRes = R.drawable.ic_lc_memory_stick; break;
+            case "Vider le cache": iconRes = R.drawable.ic_lc_trash; break;
+            case "Màj applis": iconRes = R.drawable.ic_lc_refresh_cw; break;
+            default: iconRes = R.drawable.ic_lc_layout_grid;
         }
         TextView b = new TextView(this);
         b.setText(text);
-        b.setTextColor(blend(accent, Color.WHITE, 0.55f));
+        b.setTextColor(0xFFDCE2EC);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setTypeface(font(R.font.nunito_semibold));
         b.setSingleLine(true);
-        b.setPadding(dp(13), dp(6), dp(13), dp(6));
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(12), dp(6), dp(13), dp(6));
+        Drawable ic = getDrawable(iconRes).mutate();
+        ic.setTint(0xFFDCE2EC);
+        ic.setBounds(0, 0, dp(15), dp(15));
+        b.setCompoundDrawables(ic, null, null, null);
+        b.setCompoundDrawablePadding(dp(6));
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(accent, 0x55), withAlpha(accent, 0x1A)});
+                new int[]{0xCC3A404B, 0xCC262A33});
         base.setCornerRadius(dp(100));
-        base.setStroke(dp(1), withAlpha(accent, 0x80));
-        b.setBackground(new LayerDrawable(new Drawable[]{base, gloss(100, 0x40)}));
+        base.setStroke(dp(1), 0x26FFFFFF);
+        b.setBackground(new LayerDrawable(new Drawable[]{base, gloss(100, 0x30)}));
         b.setForeground(ring(100));
         b.setFocusable(true);
         b.setClickable(true);
@@ -655,6 +668,18 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.leftMargin = dp(8);
         f.addView(b, lp);
+    }
+
+    /** Pied de page classique : fond givré (verre dépoli sombre) et fine ligne de séparation en haut. */
+    private Drawable footerBg() {
+        GradientDrawable frost = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x2EA8B4C8, 0x1A8E9AB0});
+        GradientDrawable line = new GradientDrawable();
+        line.setColor(0x4DFFFFFF);
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{frost, line});
+        ld.setLayerHeight(1, dp(1));
+        ld.setLayerGravity(1, Gravity.TOP);
+        return ld;
     }
 
     private void updateStats() {
@@ -866,14 +891,14 @@ public class MainActivity extends Activity {
             letter = new TextView(MainActivity.this);
             letter.setTextColor(Color.WHITE);
             letter.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 22 : 15);
-            letter.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            letter.setTypeface(font(R.font.nunito_bold));
             letter.setGravity(Gravity.CENTER);
             chip.addView(letter, new FrameLayout.LayoutParams(-1, -1));
 
             label = new TextView(MainActivity.this);
             label.setTextColor(Color.WHITE);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 30 : 13);
-            label.setTypeface(Typeface.create("sans-serif-medium", big ? Typeface.BOLD : Typeface.NORMAL));
+            label.setTypeface(font(big ? R.font.nunito_bold : R.font.nunito_semibold));
             label.setMaxLines(2);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
@@ -1298,6 +1323,7 @@ public class MainActivity extends Activity {
         String cached = prefs.getString("weather", "");
         weatherView.setText(cached.isEmpty() ? "--°  " + cityName() : cached);
         weatherView.setBackground(grad(prefs.getInt("weather_color", 0xFF2B6CB0), 100));
+        setWeatherIcon(prefs.getInt("weather_icon", R.drawable.ic_lc_cloud_sun));
     }
 
     private void fetchWeather() {
@@ -1314,7 +1340,8 @@ public class MainActivity extends Activity {
                 long t = Math.round(cur.getDouble("temperature_2m"));
                 int code = cur.getInt("weather_code");
                 boolean day = cur.optInt("is_day", 1) == 1;
-                String text = weatherIcon(code, day) + "  " + t + "°  " + weatherText(code) + "  ·  " + city;
+                String text = t + "°  " + weatherText(code) + "  ·  " + city;
+                final int wicon = weatherIcon(code, day);
                 final int wcolor = weatherColor(code, day);
                 StringBuilder fc = new StringBuilder();
                 try {
@@ -1341,26 +1368,35 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                     fc.setLength(0);
                 }
-                prefs.edit().putString("weather", text).putInt("weather_color", wcolor).putString("forecast", fc.toString()).apply();
-                runOnUiThread(() -> { weatherView.setText(text); weatherView.setBackground(grad(wcolor, 100)); });
+                prefs.edit().putString("weather", text).putInt("weather_color", wcolor).putInt("weather_icon", wicon).putString("forecast", fc.toString()).apply();
+                runOnUiThread(() -> { weatherView.setText(text); weatherView.setBackground(grad(wcolor, 100)); setWeatherIcon(wicon); });
             } catch (Exception e) {
                 lastWeather = System.currentTimeMillis() - WEATHER_EVERY_MS + 5 * 60 * 1000L; // on réessaie dans 5 min
             }
         }).start();
     }
 
-    /** Pictogramme du temps (lune la nuit quand le ciel est dégagé). */
-    private static String weatherIcon(int code, boolean day) {
-        if (code == 0) return day ? "\u2600\uFE0F" : "\uD83C\uDF19";
-        if (code <= 2) return day ? "\u26C5" : "\u2601\uFE0F";
-        if (code == 3) return "\u2601\uFE0F";
-        if (code == 45 || code == 48) return "\uD83C\uDF2B\uFE0F";
-        if (code >= 51 && code <= 67) return "\uD83C\uDF27\uFE0F";
-        if (code >= 71 && code <= 77) return "\u2744\uFE0F";
-        if (code >= 80 && code <= 82) return "\uD83C\uDF26\uFE0F";
-        if (code >= 85 && code <= 86) return "\uD83C\uDF28\uFE0F";
-        if (code >= 95) return "\u26C8\uFE0F";
-        return "\uD83C\uDF21\uFE0F";
+    /** Pictogramme Lucide du temps (lune la nuit quand le ciel est dégagé). */
+    private static int weatherIcon(int code, boolean day) {
+        if (code == 0) return day ? R.drawable.ic_lc_sun : R.drawable.ic_lc_moon;
+        if (code <= 2) return day ? R.drawable.ic_lc_cloud_sun : R.drawable.ic_lc_cloud_moon;
+        if (code == 3) return R.drawable.ic_lc_cloud;
+        if (code == 45 || code == 48) return R.drawable.ic_lc_cloud_fog;
+        if (code >= 51 && code <= 57) return R.drawable.ic_lc_cloud_drizzle;
+        if (code >= 61 && code <= 67) return R.drawable.ic_lc_cloud_rain;
+        if (code >= 71 && code <= 77) return R.drawable.ic_lc_snowflake;
+        if (code >= 80 && code <= 82) return R.drawable.ic_lc_cloud_rain;
+        if (code >= 85 && code <= 86) return R.drawable.ic_lc_cloud_snow;
+        if (code >= 95) return R.drawable.ic_lc_cloud_lightning;
+        return R.drawable.ic_lc_cloud;
+    }
+
+    private void setWeatherIcon(int res) {
+        Drawable d = getDrawable(res).mutate();
+        d.setTint(Color.WHITE);
+        d.setBounds(0, 0, dp(18), dp(18));
+        weatherView.setCompoundDrawables(d, null, null, null);
+        weatherView.setCompoundDrawablePadding(dp(7));
     }
 
     /** Couleur de la pastille selon le temps. */
@@ -1423,7 +1459,7 @@ public class MainActivity extends Activity {
         t.setText(text);
         t.setTextColor(bold ? Color.WHITE : 0xFFB8C0CC);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        if (bold) t.setTypeface(font(R.font.nunito_semibold));
         return t;
     }
 
@@ -1525,6 +1561,15 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ petits utilitaires
 
+    private Typeface font(int res) {
+        try {
+            Typeface t = getResources().getFont(res);
+            if (t != null) return t;
+        } catch (Exception ignored) {
+        }
+        return Typeface.DEFAULT;
+    }
+
     private int dp(float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
     }
@@ -1600,7 +1645,8 @@ public class MainActivity extends Activity {
         v.setOnFocusChangeListener((view, focused) -> {
             view.setTranslationZ(focused ? dp(4) : 0);
             view.animate().setStartDelay(0).scaleX(focused ? scale : 1f).scaleY(focused ? scale : 1f)
-                    .setDuration(110).start();
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .setDuration(170).start();
             if (focused && onFocus != null) onFocus.run();
         });
     }
@@ -1614,8 +1660,37 @@ public class MainActivity extends Activity {
         glowDrawable.setGradientCenter(0.5f, 0.58f);
         glowDrawable.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 0.55f);
         applyGlow(BIG_COLOR[0]);
-        v.setBackground(new LayerDrawable(new Drawable[]{new ColorDrawable(0xFF000000), glowDrawable}));
+        float r = getResources().getDisplayMetrics().widthPixels * 0.42f;
+        auroraA = aurora(0x2E22D3EE, r);
+        auroraB = aurora(0x2EA78BFA, r);
+        moveAurora(0);
+        v.setBackground(new LayerDrawable(new Drawable[]{new ColorDrawable(0xFF000000), auroraA, auroraB, glowDrawable}));
     }
+
+    private GradientDrawable aurora(int argb, float radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        g.setGradientRadius(radius);
+        g.setColors(new int[]{argb, argb & 0x00FFFFFF});
+        return g;
+    }
+
+    /** Fait onduler très lentement deux taches de lumière (cycle d'environ une minute). */
+    private void moveAurora(long ms) {
+        double t = ms / 9500.0;
+        auroraA.setGradientCenter((float) (0.25 + 0.14 * Math.sin(t)), (float) (0.30 + 0.12 * Math.cos(t * 0.7)));
+        auroraB.setGradientCenter((float) (0.75 + 0.14 * Math.cos(t * 0.8)), (float) (0.72 + 0.12 * Math.sin(t * 0.6)));
+    }
+
+    private final Runnable auroraTick = new Runnable() {
+        @Override
+        public void run() {
+            if (auroraA != null && saverOverlay.getVisibility() != View.VISIBLE) {
+                moveAurora(android.os.SystemClock.uptimeMillis());
+            }
+            handler.postDelayed(this, 100);
+        }
+    };
 
     private void applyGlow(int c) {
         glowColor = c;

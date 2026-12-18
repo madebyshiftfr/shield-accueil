@@ -1,36 +1,52 @@
 package com.shieldaccueil;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
-import android.content.IntentFilter;
-import android.content.pm.PackageInstaller;
-import android.graphics.Outline;
-import android.view.ViewOutlineProvider;
-import java.io.InputStream;
-import java.io.OutputStream;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.StatFs;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -38,12 +54,18 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -55,15 +77,23 @@ import java.util.Set;
 
 /**
  * Écran d'accueil léger : bandeau (heure, météo, boutons), 4 grosses tuiles au centre,
- * 8 petites tuiles modifiables autour. Aucune image, aucun service en arrière-plan.
+ * 8 petites tuiles modifiables autour, et un pied de page avec stockage, RAM et raccourcis.
+ * Aucune image, aucun service en arrière-plan, animations limitées au fondu et au zoom.
  */
 public class MainActivity extends Activity {
 
-    // Météo : Le Mans
-    private static final String CITY = "Le Mans";
-    private static final double LAT = 48.0061;
-    private static final double LON = 0.1996;
+    // Ville par défaut de la météo (modifiable dans l'appli en appuyant sur la météo)
+    private static final String DEFAULT_CITY = "Le Mans";
+    private static final String DEFAULT_LAT = "48.0061";
+    private static final String DEFAULT_LON = "0.1996";
     private static final long WEATHER_EVERY_MS = 30 * 60 * 1000L;
+    private static final long UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000L;
+    private static final long IDLE_BEFORE_SAVER_MS = 5 * 60 * 1000L;
+
+    // Modes anti-veille
+    private static final int AWAKE_NORMAL = 0;   // la Shield suit ses propres réglages
+    private static final int AWAKE_SAVER = 1;    // la télé reste allumée, horloge discrète après 5 min
+    private static final int AWAKE_ALWAYS = 2;   // la télé reste allumée sur l'accueil
 
     private static final String PLAY_STORE = "com.android.vending";
 
@@ -73,7 +103,7 @@ public class MainActivity extends Activity {
             "com.amazon.amazonvideo.livingroom",
             "com.disney.disneyplus"};
     private static final String[] BIG_NAME = {"Netflix", "SmartTube", "Prime Video", "Disney+"};
-    private static final int[] BIG_COLOR = {0xFFB3201F, 0xFFC9302C, 0xFF0B6F8A, 0xFF1D3F8F};
+    private static final int[] BIG_COLOR = {0xFFE50914, 0xFFD6336C, 0xFF0AA5D6, 0xFF2F6BFF};
 
     // Petites tuiles préréglées (slots 4 à 8) : package probable + nom pour retrouver l'appli si le package diffère.
     private static final String[] SMALL_PKG = {
@@ -82,7 +112,7 @@ public class MainActivity extends Activity {
 
     // Couleurs des petites tuiles (slots 4 à 11)
     private static final int[] SMALL_COLOR = {
-            0xFFB7791F, 0xFF2F855A, 0xFF6B4FBB, 0xFF2B6CB0, 0xFF0E7C7B, 0xFFB83280, 0xFF4C51BF, 0xFF8A5A2B};
+            0xFFE5A00D, 0xFF22C55E, 0xFF9146FF, 0xFF3B82F6, 0xFF14B8A6, 0xFFEC4899, 0xFF6366F1, 0xFFF97316};
 
     // Mise à jour depuis le dépôt GitHub public
     private static final String UPDATE_BASE =
@@ -91,6 +121,8 @@ public class MainActivity extends Activity {
 
     private static final int SLOT_COUNT = 12; // 0..3 grosses, 4..7 gauche, 8..11 droite
 
+    private static boolean introPlayed = false;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private PackageManager pm;
@@ -98,8 +130,19 @@ public class MainActivity extends Activity {
     private TextView clockView;
     private TextView dateView;
     private TextView weatherView;
+    private TextView updateBadge;
     private View sleepOverlay;
+    private FrameLayout saverOverlay;
+    private TextView saverClock;
+    private Bar storageBar;
+    private Bar ramBar;
+    private TextView storageText;
+    private TextView ramText;
+    private TextView netText;
     private long lastWeather = 0;
+    private long lastUpdateCheck = 0;
+    private long lastInteraction = System.currentTimeMillis();
+    private int searchSeq = 0;
 
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.FRENCH);
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE d MMMM", Locale.FRENCH);
@@ -114,7 +157,10 @@ public class MainActivity extends Activity {
             if (System.currentTimeMillis() - lastWeather > WEATHER_EVERY_MS) {
                 fetchWeather();
             }
-            handler.postDelayed(this, 15000);
+            updateStats();
+            checkIdle();
+            if (saverOverlay.getVisibility() == View.VISIBLE) moveSaverClock(now);
+            handler.postDelayed(this, 10000);
         }
     };
 
@@ -137,6 +183,69 @@ public class MainActivity extends Activity {
             unregisterReceiver(installReceiver);
         } catch (Exception ignored) {
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        lastInteraction = System.currentTimeMillis();
+        applyAwakeMode();
+        for (int i = 0; i < SLOT_COUNT; i++) tiles[i].bind(slotPackage(i));
+        handler.removeCallbacks(tick);
+        handler.post(tick);
+        if (getCurrentFocus() == null) tiles[0].requestFocus();
+        if (!introPlayed) {
+            introPlayed = true;
+            getWindow().getDecorView().post(this::playIntro);
+        }
+        if (System.currentTimeMillis() - lastUpdateCheck > UPDATE_CHECK_EVERY_MS) {
+            lastUpdateCheck = System.currentTimeMillis();
+            checkUpdate(true);
+        }
+        if (!prefs.getBoolean("hint_shown", false)) {
+            prefs.edit().putBoolean("hint_shown", true).apply();
+            Toast.makeText(this, "Astuce : OK maintenu sur une tuile pour la modifier", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(tick);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        hideSleep();
+        hideSaver();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // Appui sur la touche Accueil : on revient au début.
+        hideSleep();
+        hideSaver();
+        tiles[0].requestFocus();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (saverOverlay.getVisibility() == View.VISIBLE) hideSaver();
+        else if (sleepOverlay.getVisibility() == View.VISIBLE) hideSleep();
+        // Sinon rien : un écran d'accueil ne se ferme pas.
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent ev) {
+        lastInteraction = System.currentTimeMillis();
+        if (saverOverlay != null && saverOverlay.getVisibility() == View.VISIBLE) {
+            // La première touche réveille seulement l'écran de veille.
+            if (ev.getAction() == KeyEvent.ACTION_UP) hideSaver();
+            return true;
+        }
+        return super.dispatchKeyEvent(ev);
     }
 
     /** Résultat de l'installation d'une mise à jour. */
@@ -163,41 +272,6 @@ public class MainActivity extends Activity {
         }
     };
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        for (int i = 0; i < SLOT_COUNT; i++) tiles[i].bind(slotPackage(i));
-        handler.removeCallbacks(tick);
-        handler.post(tick);
-        if (getCurrentFocus() == null) tiles[0].requestFocus();
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        handler.removeCallbacks(tick);
-    }
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        hideSleep();
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        // Appui sur la touche Accueil : on revient au début.
-        hideSleep();
-        tiles[0].requestFocus();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (sleepOverlay.getVisibility() == View.VISIBLE) hideSleep();
-        // Sinon rien : un écran d'accueil ne se ferme pas.
-    }
-
     // ------------------------------------------------------------------ interface
 
     private View buildUi() {
@@ -207,7 +281,7 @@ public class MainActivity extends Activity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(40), dp(24), dp(40), dp(14));
+        content.setPadding(dp(40), dp(22), dp(40), dp(12));
         content.setClipChildren(false);
         content.setClipToPadding(false);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
@@ -219,22 +293,18 @@ public class MainActivity extends Activity {
         body.setClipChildren(false);
         body.setClipToPadding(false);
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        bodyLp.topMargin = dp(14);
+        bodyLp.topMargin = dp(8);
         content.addView(body, bodyLp);
 
         body.addView(buildColumn(4), new LinearLayout.LayoutParams(0, -1, 1f));
         body.addView(buildCenter(), new LinearLayout.LayoutParams(0, -1, 4f));
         body.addView(buildColumn(8), new LinearLayout.LayoutParams(0, -1, 1f));
 
-        TextView hint = new TextView(this);
-        hint.setText("OK : lancer     OK maintenu : changer ou retirer une tuile");
-        hint.setTextColor(Color.parseColor("#9AA4B2"));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        hint.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
-        hintLp.topMargin = dp(8);
-        content.addView(hint, hintLp);
+        LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(-1, -2);
+        footLp.topMargin = dp(6);
+        content.addView(buildFooter(), footLp);
 
+        // Écran noir (bouton Veille)
         sleepOverlay = new View(this);
         sleepOverlay.setBackgroundColor(Color.BLACK);
         sleepOverlay.setVisibility(View.GONE);
@@ -246,6 +316,18 @@ public class MainActivity extends Activity {
             return true;
         });
         root.addView(sleepOverlay, new FrameLayout.LayoutParams(-1, -1));
+
+        // Écran de veille : horloge discrète qui change de place (la télé reste allumée)
+        saverOverlay = new FrameLayout(this);
+        saverOverlay.setBackgroundColor(Color.BLACK);
+        saverOverlay.setVisibility(View.GONE);
+        saverClock = new TextView(this);
+        saverClock.setTextColor(0xFF4A5568);
+        saverClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 64);
+        saverClock.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        saverClock.setGravity(Gravity.CENTER);
+        saverOverlay.addView(saverClock, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        root.addView(saverOverlay, new FrameLayout.LayoutParams(-1, -1));
         return root;
     }
 
@@ -274,12 +356,18 @@ public class MainActivity extends Activity {
         clockCol.addView(dateView, dateLp);
         bar.addView(clockCol);
 
+        // La météo : un appui ouvre le choix de la ville.
         weatherView = new TextView(this);
-        weatherView.setTextColor(Color.parseColor("#EEF1F5"));
+        weatherView.setTextColor(Color.WHITE);
         weatherView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         weatherView.setSingleLine(true);
         weatherView.setPadding(dp(14), dp(7), dp(14), dp(7));
         weatherView.setBackground(grad(Color.parseColor("#2B6CB0"), 100));
+        weatherView.setForeground(ring(100));
+        weatherView.setFocusable(true);
+        weatherView.setClickable(true);
+        weatherView.setOnClickListener(v -> cityDialog());
+        focusZoom(weatherView, 1.06f);
         LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(-2, -2);
         wLp.leftMargin = dp(18);
         bar.addView(weatherView, wLp);
@@ -287,15 +375,15 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        addPill(bar, "Recherche", 0xFF2B6CB0, v -> openSearch());
-        addPill(bar, "Réseau", 0xFF2F855A, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
-        addPill(bar, "Réglages", 0xFF4A5568, v -> openSettings(Settings.ACTION_SETTINGS));
-        addPill(bar, "Mise à jour", 0xFFB7791F, v -> checkUpdate());
-        addPill(bar, "Veille", 0xFF6B4FBB, v -> showSleep());
+        addPill(bar, "Recherche", 0xFF2B6CB0, false, v -> openSearch());
+        addPill(bar, "Réseau", 0xFF2F855A, false, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
+        addPill(bar, "Réglages", 0xFF4A5568, false, v -> openSettings(Settings.ACTION_SETTINGS));
+        addPill(bar, "Mise à jour", 0xFFB7791F, true, v -> checkUpdate(false));
+        addPill(bar, "Veille", 0xFF6B4FBB, false, v -> sleepDialog());
         return bar;
     }
 
-    private void addPill(LinearLayout bar, String text, int color, View.OnClickListener click) {
+    private void addPill(LinearLayout bar, String text, int color, boolean withBadge, View.OnClickListener click) {
         TextView b = new TextView(this);
         b.setText(text);
         b.setTextColor(Color.WHITE);
@@ -308,9 +396,31 @@ public class MainActivity extends Activity {
         b.setClickable(true);
         b.setOnClickListener(click);
         focusZoom(b, 1.08f);
+
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
+        wrap.addView(b, new FrameLayout.LayoutParams(-2, -2));
+        if (withBadge) {
+            updateBadge = new TextView(this);
+            updateBadge.setText("1");
+            updateBadge.setTextColor(Color.WHITE);
+            updateBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            updateBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            updateBadge.setGravity(Gravity.CENTER);
+            GradientDrawable red = new GradientDrawable();
+            red.setShape(GradientDrawable.OVAL);
+            red.setColor(0xFFE53E3E);
+            red.setStroke(dp(2), Color.parseColor("#0A0C0F"));
+            updateBadge.setBackground(red);
+            updateBadge.setVisibility(View.GONE);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.END);
+            blp.setMargins(0, -dp(8), -dp(6), 0);
+            wrap.addView(updateBadge, blp);
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.leftMargin = dp(8);
-        bar.addView(b, lp);
+        bar.addView(wrap, lp);
     }
 
     private View buildColumn(int firstSlot) {
@@ -322,7 +432,7 @@ public class MainActivity extends Activity {
             int slot = firstSlot + k;
             tiles[slot] = new Tile(slot, false, SMALL_COLOR[slot - 4]);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1f);
-            lp.setMargins(dp(8), dp(8), dp(8), dp(8));
+            lp.setMargins(dp(8), dp(6), dp(8), dp(6));
             col.addView(tiles[slot], lp);
         }
         return col;
@@ -342,7 +452,7 @@ public class MainActivity extends Activity {
                 int slot = r * 2 + c;
                 tiles[slot] = new Tile(slot, true, BIG_COLOR[slot]);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
-                lp.setMargins(dp(8), dp(8), dp(8), dp(8));
+                lp.setMargins(dp(8), dp(6), dp(8), dp(6));
                 row.addView(tiles[slot], lp);
             }
             center.addView(row, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -350,9 +460,267 @@ public class MainActivity extends Activity {
         return center;
     }
 
+    // ------------------------------------------------------------------ pied de page
+
+    /** Petite barre de remplissage dessinée à la main (aucune image). */
+    private class Bar extends View {
+        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private float frac = 0f;
+
+        Bar(Context c) {
+            super(c);
+            track.setColor(0xFF262C35);
+        }
+
+        void set(float f, int color) {
+            frac = Math.max(0f, Math.min(1f, f));
+            fill.setColor(color);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float h = getHeight();
+            rect.set(0, 0, getWidth(), h);
+            canvas.drawRoundRect(rect, h / 2, h / 2, track);
+            if (frac > 0f) {
+                rect.set(0, 0, Math.max(h, getWidth() * frac), h);
+                canvas.drawRoundRect(rect, h / 2, h / 2, fill);
+            }
+        }
+    }
+
+    private View buildFooter() {
+        LinearLayout f = new LinearLayout(this);
+        f.setOrientation(LinearLayout.HORIZONTAL);
+        f.setGravity(Gravity.CENTER_VERTICAL);
+        f.setClipChildren(false);
+        f.setPadding(dp(8), dp(4), dp(8), 0);
+
+        storageBar = new Bar(this);
+        storageText = footText();
+        f.addView(meter("Stockage", storageBar, storageText));
+
+        ramBar = new Bar(this);
+        ramText = footText();
+        LinearLayout ram = meter("RAM", ramBar, ramText);
+        ((LinearLayout.LayoutParams) ram.getLayoutParams()).leftMargin = dp(18);
+        f.addView(ram);
+
+        netText = footText();
+        netText.setTextColor(Color.parseColor("#9AA4B2"));
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-2, -2);
+        nlp.leftMargin = dp(18);
+        f.addView(netText, nlp);
+
+        View spacer = new View(this);
+        f.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        addFootPill(f, "Libérer la RAM", v -> freeRam());
+        addFootPill(f, "Vider le cache", v -> {
+            toast("Choisis « Données en cache » pour tout vider");
+            openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS);
+        });
+        addFootPill(f, "Applis", v -> openSettings(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS));
+        return f;
+    }
+
+    private TextView footText() {
+        TextView t = new TextView(this);
+        t.setTextColor(Color.parseColor("#EEF1F5"));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setSingleLine(true);
+        return t;
+    }
+
+    private LinearLayout meter(String label, Bar bar, TextView value) {
+        LinearLayout m = new LinearLayout(this);
+        m.setOrientation(LinearLayout.HORIZONTAL);
+        m.setGravity(Gravity.CENTER_VERTICAL);
+        TextView l = footText();
+        l.setTextColor(Color.parseColor("#9AA4B2"));
+        l.setText(label);
+        m.addView(l);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(48), dp(6));
+        blp.leftMargin = dp(6);
+        blp.rightMargin = dp(6);
+        m.addView(bar, blp);
+        m.addView(value);
+        m.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        return m;
+    }
+
+    private void addFootPill(LinearLayout f, String text, View.OnClickListener click) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextColor(Color.parseColor("#EEF1F5"));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setSingleLine(true);
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        b.setBackground(grad(Color.parseColor("#2A313C"), 100));
+        b.setForeground(ring(100));
+        b.setFocusable(true);
+        b.setClickable(true);
+        b.setOnClickListener(click);
+        focusZoom(b, 1.08f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = dp(8);
+        f.addView(b, lp);
+    }
+
+    private void updateStats() {
+        try {
+            StatFs sf = new StatFs(Environment.getDataDirectory().getPath());
+            setMeter(storageBar, storageText, sf.getAvailableBytes(), sf.getTotalBytes(), "libres");
+        } catch (Exception ignored) {
+        }
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            setMeter(ramBar, ramText, mi.availMem, mi.totalMem, "libre");
+        } catch (Exception ignored) {
+        }
+        netText.setText(networkText());
+    }
+
+    private void setMeter(Bar bar, TextView text, long free, long total, String suffix) {
+        if (total <= 0) return;
+        float used = 1f - (float) free / total;
+        int color = used < 0.80f ? 0xFF22C55E : (used < 0.90f ? 0xFFF59E0B : 0xFFEF4444);
+        bar.set(used, color);
+        text.setText(formatBytes(free) + " " + suffix);
+    }
+
+    private static String formatBytes(long bytes) {
+        double gb = bytes / 1073741824.0;
+        if (gb < 1) return (bytes / 1048576) + " Mo";
+        return String.format(Locale.FRENCH, "%.1f Go", gb);
+    }
+
+    private String networkText() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            if (n == null) return "Hors ligne";
+            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+            String type = "Réseau";
+            if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) type = "Ethernet";
+            else if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) type = "Wi-Fi";
+            String ip = "";
+            LinkProperties lp = cm.getLinkProperties(n);
+            if (lp != null) {
+                for (LinkAddress la : lp.getLinkAddresses()) {
+                    InetAddress a = la.getAddress();
+                    if (a instanceof Inet4Address && !a.isLoopbackAddress()) ip = a.getHostAddress();
+                }
+            }
+            return ip.isEmpty() ? type : type + "  ·  " + ip;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Ferme les applis restées en arrière-plan pour libérer de la mémoire. */
+    private void freeRam() {
+        toast("Libération de la mémoire…");
+        new Thread(() -> {
+            try {
+                ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                long before = mi.availMem;
+                for (String pkg : launchablePackages()) am.killBackgroundProcesses(pkg);
+                Thread.sleep(900);
+                am.getMemoryInfo(mi);
+                long gained = mi.availMem - before;
+                runOnUiThread(() -> {
+                    updateStats();
+                    if (gained > 20L * 1048576) toast("Mémoire libérée : " + (gained / 1048576) + " Mo");
+                    else toast("Rien de plus à libérer pour le moment");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Impossible de libérer la mémoire"));
+            }
+        }).start();
+    }
+
+    // ------------------------------------------------------------------ veille et écran de veille
+
+    private int awakeMode() {
+        return prefs.getInt("awake", AWAKE_NORMAL);
+    }
+
+    /** Tant que l'accueil est affiché, la télé ne se met pas en veille (modes 1 et 2). */
+    private void applyAwakeMode() {
+        if (awakeMode() == AWAKE_NORMAL) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    private void sleepDialog() {
+        int mode = awakeMode();
+        final String[] items = {
+                "Écran noir maintenant",
+                (mode == AWAKE_NORMAL ? "✓ " : "") + "Normal : la Shield suit ses réglages de veille",
+                (mode == AWAKE_SAVER ? "✓ " : "") + "Écran de veille : horloge discrète après 5 min, la télé reste allumée",
+                (mode == AWAKE_ALWAYS ? "✓ " : "") + "Toujours allumé : pas de veille tant que l'accueil est affiché"};
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Veille et écran")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        showSleep();
+                        return;
+                    }
+                    prefs.edit().putInt("awake", which - 1).apply();
+                    applyAwakeMode();
+                    lastInteraction = System.currentTimeMillis();
+                    toast(which == 1 ? "Veille normale" : (which == 2 ? "Écran de veille activé" : "Écran toujours allumé"));
+                })
+                .show();
+    }
+
+    /** Écran de veille maison : s'affiche après 5 minutes sans appui, seulement sur l'accueil. */
+    private void checkIdle() {
+        if (awakeMode() != AWAKE_SAVER) return;
+        if (saverOverlay.getVisibility() == View.VISIBLE || sleepOverlay.getVisibility() == View.VISIBLE) return;
+        if (!hasWindowFocus()) return; // une fenêtre de dialogue est ouverte
+        if (System.currentTimeMillis() - lastInteraction > IDLE_BEFORE_SAVER_MS) showSaver();
+    }
+
+    private void showSaver() {
+        moveSaverClock(new Date());
+        saverOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private void hideSaver() {
+        if (saverOverlay != null && saverOverlay.getVisibility() == View.VISIBLE) {
+            saverOverlay.setVisibility(View.GONE);
+            lastInteraction = System.currentTimeMillis();
+        }
+    }
+
+    /** L'horloge change de place chaque minute pour ne pas marquer l'écran. */
+    private void moveSaverClock(Date now) {
+        saverClock.setText(timeFmt.format(now));
+        int[] gravities = {Gravity.CENTER, Gravity.TOP | Gravity.START, Gravity.BOTTOM | Gravity.END,
+                Gravity.TOP | Gravity.END, Gravity.BOTTOM | Gravity.START};
+        int minute = (int) ((now.getTime() / 60000L) % gravities.length);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) saverClock.getLayoutParams();
+        lp.gravity = gravities[minute];
+        lp.setMargins(dp(80), dp(60), dp(80), dp(60));
+        saverClock.setLayoutParams(lp);
+    }
+
+    // ------------------------------------------------------------------ tuiles
+
     /**
-     * Une tuile : fond en dégradé de couleur, icône de l'appli dans une pastille translucide
-     * en haut à gauche, nom en bas à gauche.
+     * Carte sombre à dégradé de couleur : pastille ronde pour l'icône en haut à gauche,
+     * nom de l'appli en bas à gauche.
      */
     private class Tile extends FrameLayout {
         final int slot;
@@ -369,44 +737,52 @@ public class MainActivity extends Activity {
             this.slot = slot;
             this.big = big;
             this.color = color;
-            this.radius = big ? 20 : 14;
+            this.radius = big ? 22 : 16;
             setFocusable(true);
             setClickable(true);
             setLongClickable(true);
             setClipChildren(false);
-            setBackground(grad(color, radius));
+            setBackground(card(color, radius, false));
             setForeground(ring(radius));
             focusZoom(this, big ? 1.04f : 1.07f);
 
             int pad = dp(big ? 18 : 10);
-            int chipSize = dp(big ? 76 : 46);
+            int chipSize = dp(big ? 52 : 34);
 
             chip = new FrameLayout(MainActivity.this);
             GradientDrawable chipBg = new GradientDrawable();
+            chipBg.setShape(GradientDrawable.OVAL);
             chipBg.setColor(0x33FFFFFF);
-            chipBg.setCornerRadius(dp(big ? 18 : 12));
+            chipBg.setStroke(dp(1), 0x44FFFFFF);
             chip.setBackground(chipBg);
             FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(chipSize, chipSize, Gravity.TOP | Gravity.START);
             clp.setMargins(pad, pad, 0, 0);
             addView(chip, clp);
 
-            int inner = dp(big ? 10 : 6);
+            int inner = dp(big ? 4 : 3);
             icon = new ImageView(MainActivity.this);
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            icon.setClipToOutline(true);
+            icon.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                }
+            });
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(-1, -1);
             ilp.setMargins(inner, inner, inner, inner);
             chip.addView(icon, ilp);
 
             letter = new TextView(MainActivity.this);
             letter.setTextColor(Color.WHITE);
-            letter.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 34 : 20);
+            letter.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 22 : 15);
             letter.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             letter.setGravity(Gravity.CENTER);
             chip.addView(letter, new FrameLayout.LayoutParams(-1, -1));
 
             label = new TextView(MainActivity.this);
             label.setTextColor(Color.WHITE);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 26 : 14);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 30 : 16);
             label.setTypeface(Typeface.create("sans-serif-medium", big ? Typeface.BOLD : Typeface.NORMAL));
             label.setMaxLines(2);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -426,7 +802,7 @@ public class MainActivity extends Activity {
         }
 
         private void show(CharSequence text, Drawable ic, int bg) {
-            setBackground(grad(bg, radius));
+            setBackground(card(bg, radius, false));
             label.setTextColor(Color.WHITE);
             label.setText(text);
             chip.setVisibility(VISIBLE);
@@ -447,7 +823,7 @@ public class MainActivity extends Activity {
                 return;
             }
             if (pkg.isEmpty()) {
-                setBackground(grad(Color.parseColor("#1B2028"), radius));
+                setBackground(card(Color.parseColor("#1B2028"), radius, true));
                 chip.setVisibility(GONE);
                 label.setTextColor(Color.parseColor("#9AA4B2"));
                 label.setText("+  Ajouter");
@@ -462,6 +838,24 @@ public class MainActivity extends Activity {
                 show(!dn.isEmpty() && !prefs.contains("slot" + slot) ? dn : pkg, null, color);
             }
         }
+    }
+
+    /** Apparition douce des tuiles au premier lancement : fondu et léger glissement. */
+    private void playIntro() {
+        float dy = dp(14);
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            Tile t = tiles[i];
+            t.setAlpha(0f);
+            t.setTranslationY(dy);
+            t.animate().alpha(1f).translationY(0f).setStartDelay(i * 40L).setDuration(300).start();
+        }
+        // Sécurité : si les animations sont coupées sur la Shield, tout reste visible.
+        handler.postDelayed(() -> {
+            for (Tile t : tiles) {
+                t.setAlpha(1f);
+                t.setTranslationY(0f);
+            }
+        }, 1600);
     }
 
     // ------------------------------------------------------------------ données des tuiles
@@ -494,8 +888,9 @@ public class MainActivity extends Activity {
 
     /** Cherche une appli installée dont le nom contient le texte donné. */
     private String findByLabel(String text) {
+        String q = text.toLowerCase(Locale.FRENCH);
         for (Entry e : installedApps()) {
-            if (e.label.toString().toLowerCase(Locale.FRENCH).contains(text.toLowerCase(Locale.FRENCH))) return e.pkg;
+            if (e.label.toString().toLowerCase(Locale.FRENCH).contains(q)) return e.pkg;
         }
         return null;
     }
@@ -527,6 +922,7 @@ public class MainActivity extends Activity {
     private static class Entry {
         String pkg;
         CharSequence label;
+        ResolveInfo info;
         Drawable icon;
     }
 
@@ -556,6 +952,7 @@ public class MainActivity extends Activity {
                     tv.setTextColor(Color.parseColor("#7CC4FF"));
                 } else {
                     Entry e = entries.get(i - 1);
+                    if (e.icon == null) e.icon = e.info.loadIcon(pm);
                     tv.setText(e.label);
                     ic.setImageDrawable(e.icon);
                 }
@@ -575,6 +972,7 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
+    /** Applis lançables (sans charger les icônes, pour rester rapide). */
     private List<Entry> installedApps() {
         Set<String> seen = new HashSet<>();
         List<Entry> out = new ArrayList<>();
@@ -587,12 +985,25 @@ public class MainActivity extends Activity {
                 Entry e = new Entry();
                 e.pkg = pkg;
                 e.label = ri.loadLabel(pm);
-                e.icon = ri.loadIcon(pm);
+                e.info = ri;
                 out.add(e);
             }
         }
         Collections.sort(out, (a, b) -> a.label.toString().compareToIgnoreCase(b.label.toString()));
         return out;
+    }
+
+    private List<String> launchablePackages() {
+        Set<String> seen = new HashSet<>();
+        String[] cats = {Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER};
+        for (String cat : cats) {
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(cat);
+            for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+                String pkg = ri.activityInfo.packageName;
+                if (!pkg.equals(getPackageName())) seen.add(pkg);
+            }
+        }
+        return new ArrayList<>(seen);
     }
 
     // ------------------------------------------------------------------ actions
@@ -678,20 +1089,39 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ mise à jour
 
-    private void checkUpdate() {
-        toast("Recherche de mise à jour…");
+    /** Vérifie la version. En mode silencieux, ne fait qu'afficher ou cacher le badge « 1 ». */
+    private void checkUpdate(boolean silent) {
+        if (!silent) toast("Recherche de mise à jour…");
         new Thread(() -> {
             try {
                 int remote = Integer.parseInt(httpGet(UPDATE_BASE + "version.txt").trim());
                 int local = (int) pm.getPackageInfo(getPackageName(), 0).getLongVersionCode();
                 runOnUiThread(() -> {
-                    if (remote > local) askInstall();
+                    boolean newer = remote > local;
+                    setBadge(newer);
+                    if (silent) return;
+                    if (newer) askInstall();
                     else toast("Déjà à jour");
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> toast("Mise à jour impossible : vérifie la connexion"));
+                if (!silent) runOnUiThread(() -> toast("Mise à jour impossible : vérifie la connexion"));
             }
         }).start();
+    }
+
+    private void setBadge(boolean show) {
+        if (updateBadge == null) return;
+        boolean wasHidden = updateBadge.getVisibility() != View.VISIBLE;
+        updateBadge.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show && wasHidden) {
+            // Deux petites pulsations, puis le badge reste fixe.
+            android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofPropertyValuesHolder(updateBadge,
+                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.3f, 1f),
+                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.3f, 1f));
+            a.setDuration(500);
+            a.setRepeatCount(1);
+            a.start();
+        }
     }
 
     private void askInstall() {
@@ -768,37 +1198,33 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ------------------------------------------------------------------ météo
+    // ------------------------------------------------------------------ météo et choix de la ville
+
+    private String cityName() {
+        return prefs.getString("city_name", DEFAULT_CITY);
+    }
 
     private void showCachedWeather() {
         String cached = prefs.getString("weather", "");
-        weatherView.setText(cached.isEmpty() ? "--°  " + CITY : cached);
+        weatherView.setText(cached.isEmpty() ? "--°  " + cityName() : cached);
     }
 
     private void fetchWeather() {
         lastWeather = System.currentTimeMillis();
+        final String lat = prefs.getString("city_lat", DEFAULT_LAT);
+        final String lon = prefs.getString("city_lon", DEFAULT_LON);
+        final String city = cityName();
         new Thread(() -> {
-            HttpURLConnection c = null;
             try {
-                URL u = new URL("https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON
+                String json = httpGet("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
                         + "&current=temperature_2m,weather_code&timezone=auto");
-                c = (HttpURLConnection) u.openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
-                    String line;
-                    while ((line = r.readLine()) != null) sb.append(line);
-                }
-                JSONObject cur = new JSONObject(sb.toString()).getJSONObject("current");
+                JSONObject cur = new JSONObject(json).getJSONObject("current");
                 long t = Math.round(cur.getDouble("temperature_2m"));
-                String text = t + "°  " + weatherText(cur.getInt("weather_code")) + "  ·  " + CITY;
+                String text = t + "°  " + weatherText(cur.getInt("weather_code")) + "  ·  " + city;
                 prefs.edit().putString("weather", text).apply();
                 runOnUiThread(() -> weatherView.setText(text));
             } catch (Exception e) {
                 lastWeather = System.currentTimeMillis() - WEATHER_EVERY_MS + 5 * 60 * 1000L; // on réessaie dans 5 min
-            } finally {
-                if (c != null) c.disconnect();
             }
         }).start();
     }
@@ -817,6 +1243,102 @@ public class MainActivity extends Activity {
         return "Variable";
     }
 
+    /** Choix de la ville : on tape un nom, la liste vient d'Open-Meteo. */
+    private void cityDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+
+        EditText input = new EditText(this);
+        input.setHint("Tape le nom d'une ville");
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        box.addView(input, new LinearLayout.LayoutParams(-1, -2));
+
+        final List<String> labels = new ArrayList<>();
+        final List<String[]> found = new ArrayList<>(); // nom, latitude, longitude
+        final ArrayAdapter<String> adapter =
+                new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels);
+        ListView list = new ListView(this);
+        list.setAdapter(adapter);
+        box.addView(list, new LinearLayout.LayoutParams(-1, dp(220)));
+
+        final AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Ville de la météo")
+                .setView(box)
+                .setNegativeButton("Annuler", null)
+                .create();
+
+        final Runnable search = () -> {
+            final String q = input.getText().toString().trim();
+            if (q.length() < 2) return;
+            final int seq = ++searchSeq;
+            new Thread(() -> {
+                try {
+                    String json = httpGet("https://geocoding-api.open-meteo.com/v1/search?name="
+                            + URLEncoder.encode(q, "UTF-8") + "&count=6&language=fr&format=json");
+                    JSONObject root = new JSONObject(json);
+                    JSONArray res = root.optJSONArray("results");
+                    final List<String> l = new ArrayList<>();
+                    final List<String[]> f = new ArrayList<>();
+                    if (res != null) {
+                        for (int i = 0; i < res.length(); i++) {
+                            JSONObject o = res.getJSONObject(i);
+                            String name = o.getString("name");
+                            String admin = o.optString("admin1", "");
+                            String country = o.optString("country", "");
+                            StringBuilder sb = new StringBuilder(name);
+                            if (!admin.isEmpty()) sb.append(", ").append(admin);
+                            if (!country.isEmpty()) sb.append(", ").append(country);
+                            l.add(sb.toString());
+                            f.add(new String[]{name, String.valueOf(o.getDouble("latitude")),
+                                    String.valueOf(o.getDouble("longitude"))});
+                        }
+                    }
+                    runOnUiThread(() -> {
+                        if (seq != searchSeq) return;
+                        labels.clear();
+                        labels.addAll(l);
+                        found.clear();
+                        found.addAll(f);
+                        if (l.isEmpty()) labels.add("Aucun résultat");
+                        adapter.notifyDataSetChanged();
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> toast("Recherche impossible : vérifie la connexion"));
+                }
+            }).start();
+        };
+
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                handler.removeCallbacks(search);
+                handler.postDelayed(search, 600);
+            }
+        });
+        input.setOnEditorActionListener((v, actionId, ev) -> {
+            handler.removeCallbacks(search);
+            search.run();
+            return false;
+        });
+
+        list.setOnItemClickListener((p, v, pos, id) -> {
+            if (pos >= found.size()) return;
+            String[] c = found.get(pos);
+            prefs.edit().putString("city_name", c[0]).putString("city_lat", c[1])
+                    .putString("city_lon", c[2]).remove("weather").apply();
+            dialog.dismiss();
+            weatherView.setText("--°  " + c[0]);
+            fetchWeather();
+        });
+        dialog.show();
+    }
+
     // ------------------------------------------------------------------ petits utilitaires
 
     private int dp(float v) {
@@ -827,26 +1349,27 @@ public class MainActivity extends Activity {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
-    private GradientDrawable shape(int color, int radiusDp, boolean focused) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
+    private static int blend(int a, int b, float t) {
+        return Color.rgb(
+                Math.round(Color.red(a) * (1 - t) + Color.red(b) * t),
+                Math.round(Color.green(a) * (1 - t) + Color.green(b) * t),
+                Math.round(Color.blue(a) * (1 - t) + Color.blue(b) * t));
+    }
+
+    /** Carte à dégradé diagonal : la couleur de l'appli s'éteint vers un noir bleuté, avec un fin liseré clair. */
+    private GradientDrawable card(int color, int radiusDp, boolean dashed) {
+        int dark = Color.parseColor("#0E1116");
+        int[] colors = {blend(color, Color.WHITE, 0.10f), blend(color, dark, 0.55f), dark};
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
         g.setCornerRadius(dp(radiusDp));
-        if (focused) g.setStroke(dp(3), Color.WHITE);
+        if (dashed) g.setStroke(dp(2), 0xFF3A424E, dp(6), dp(4));
+        else g.setStroke(dp(1), 0x26FFFFFF);
         return g;
     }
 
-    /** Fond plein, avec un contour blanc quand la tuile a le focus. */
-    private StateListDrawable stateShape(int color, int focusColor, int radiusDp) {
-        StateListDrawable sl = new StateListDrawable();
-        sl.addState(new int[]{android.R.attr.state_focused}, shape(focusColor, radiusDp, true));
-        sl.addState(new int[]{}, shape(color, radiusDp, false));
-        return sl;
-    }
-
-    /** Fond en dégradé de couleur (statique, très léger à dessiner). */
+    /** Fond en dégradé simple pour les boutons du bandeau et du pied de page. */
     private GradientDrawable grad(int color, int radiusDp) {
-        int dark = Color.rgb((int) (Color.red(color) * 0.55f), (int) (Color.green(color) * 0.55f),
-                (int) (Color.blue(color) * 0.55f));
+        int dark = blend(color, Color.BLACK, 0.40f);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{color, dark});
         g.setCornerRadius(dp(radiusDp));
         return g;
@@ -866,12 +1389,13 @@ public class MainActivity extends Activity {
         return sl;
     }
 
-    /** Léger agrandissement quand la vue a le focus (seule animation de l'appli). */
+    /** Léger agrandissement quand la vue a le focus (animation très légère). */
     private void focusZoom(View v, float scale) {
         v.setOutlineProvider(null);
         v.setOnFocusChangeListener((view, focused) -> {
             view.setTranslationZ(focused ? dp(4) : 0);
-            view.animate().scaleX(focused ? scale : 1f).scaleY(focused ? scale : 1f).setDuration(110).start();
+            view.animate().setStartDelay(0).scaleX(focused ? scale : 1f).scaleY(focused ? scale : 1f)
+                    .setDuration(110).start();
         });
     }
 }

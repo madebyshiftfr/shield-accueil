@@ -3,9 +3,12 @@
 Un écran d'accueil léger pour NVIDIA Shield TV (Android TV) : bandeau avec heure, météo et boutons,
 4 grosses tuiles au centre et 8 petites tuiles modifiables autour.
 
-- Aucune image, aucun service en arrière-plan, une seule animation (léger zoom du focus).
-- Météo via Open-Meteo, mise à jour environ toutes les 30 minutes.
+- Aucune image, aucun service en arrière-plan, animations limitées au fondu et au zoom.
+- Météo via Open-Meteo, mise à jour environ toutes les 30 minutes. Un appui sur la météo permet de choisir sa ville.
 - Appui maintenu sur OK : changer ou retirer une tuile.
+- Pied de page : stockage libre, RAM libre, réseau et adresse IP, boutons « Libérer la RAM », « Vider le cache » et « Applis ».
+- Bouton « Veille » : écran noir, ou option anti-veille (écran de veille discret ou écran toujours allumé sur l'accueil).
+- Badge « 1 » sur « Mise à jour » quand une nouvelle version est disponible.
 
 ## Installer sur la Shield
 

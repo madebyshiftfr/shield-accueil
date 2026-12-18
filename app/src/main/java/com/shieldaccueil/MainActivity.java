@@ -673,13 +673,12 @@ public class MainActivity extends Activity {
     }
 
     private Drawable footBtnBg(boolean focused) {
+        // Sélection : fond nettement plus clair, sans contour (rien ne peut être rogné).
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                focused ? new int[]{0xE04A515E, 0xE0343A45} : new int[]{0xCC3A404B, 0xCC262A33});
+                focused ? new int[]{0xF07D879A, 0xF05B6478} : new int[]{0xCC3A404B, 0xCC262A33});
         base.setCornerRadius(dp(100));
-        if (focused) base.setStroke(dp(2), 0xFFFFFFFF);
-        else base.setStroke(dp(1), 0x26FFFFFF);
-        // le reflet est rentré de l'épaisseur du contour : rien ne dépasse de la pilule
-        android.graphics.drawable.InsetDrawable gl = new android.graphics.drawable.InsetDrawable(gloss(100, 0x30), dp(2));
+        if (!focused) base.setStroke(dp(1), 0x26FFFFFF);
+        android.graphics.drawable.InsetDrawable gl = new android.graphics.drawable.InsetDrawable(gloss(100, 0x30), dp(1));
         return new LayerDrawable(new Drawable[]{base, gl});
     }
 

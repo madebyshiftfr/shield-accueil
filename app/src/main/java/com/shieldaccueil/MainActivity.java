@@ -219,7 +219,7 @@ public class MainActivity extends Activity {
             getWindow().getDecorView().post(this::playIntro);
         }
         if (!prefs.getString("tmdb_key", "").isEmpty()
-                && (prefs.getInt("news_ver", 0) < 2
+                && (prefs.getInt("news_ver", 0) < 3
                 || System.currentTimeMillis() - prefs.getLong("news_ts", 0) > NEWS_EVERY_MS)) {
             fetchNews();
         }
@@ -612,10 +612,7 @@ public class MainActivity extends Activity {
         left.addView(netText, nlp);
 
         addFootPill(f, "Libérer la RAM", v -> freeRam());
-        addFootPill(f, "Vider le cache", v -> {
-            toast("Choisis « Données en cache » pour tout vider");
-            openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS);
-        });
+        addFootPill(f, "Vider le cache", v -> cacheDialog());
         addFootPill(f, "Màj applis", v -> {
             toast("Dans le Play Store : profil, puis « Gérer les applis »");
             launch("com.android.vending", "Play Store");
@@ -660,15 +657,13 @@ public class MainActivity extends Activity {
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(12), dp(7), dp(12), dp(7));
         b.setBackground(footBtnBg(false));
-        b.setForeground(ring(100));
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(click);
         b.setOutlineProvider(null);
         b.setOnFocusChangeListener((v, focused) -> {
             b.setBackground(footBtnBg(focused));
-            b.setTranslationZ(focused ? dp(4) : 0);
-            b.animate().setStartDelay(0).scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
+                        b.animate().setStartDelay(0).scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
                     .setDuration(170).start();
         });
@@ -681,8 +676,11 @@ public class MainActivity extends Activity {
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 focused ? new int[]{0xE04A515E, 0xE0343A45} : new int[]{0xCC3A404B, 0xCC262A33});
         base.setCornerRadius(dp(100));
-        base.setStroke(dp(1), focused ? 0x40FFFFFF : 0x26FFFFFF);
-        return new LayerDrawable(new Drawable[]{base, gloss(100, 0x30)});
+        if (focused) base.setStroke(dp(2), 0xFFFFFFFF);
+        else base.setStroke(dp(1), 0x26FFFFFF);
+        // le reflet est rentré de l'épaisseur du contour : rien ne dépasse de la pilule
+        android.graphics.drawable.InsetDrawable gl = new android.graphics.drawable.InsetDrawable(gloss(100, 0x30), dp(2));
+        return new LayerDrawable(new Drawable[]{base, gl});
     }
 
     /** Pied de page classique : fond givré (verre dépoli sombre) et fine ligne de séparation en haut. */
@@ -1114,6 +1112,43 @@ public class MainActivity extends Activity {
         tiles[slot].bind(pkg);
     }
 
+    /**
+     * Une appli ne peut pas vider le cache des autres. On propose donc la liste des applis des tuiles :
+     * un appui ouvre la fiche de l'appli, où se trouve le bouton « Vider le cache » d'Android.
+     */
+    private void cacheDialog() {
+        final List<String> pkgs = new ArrayList<>();
+        final List<String> names = new ArrayList<>();
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            String pkg = slotPackage(i);
+            if (pkg.isEmpty() || pkgs.contains(pkg)) continue;
+            try {
+                CharSequence label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+                pkgs.add(pkg);
+                names.add(label.toString());
+            } catch (PackageManager.NameNotFoundException ignored) {
+            }
+        }
+        names.add("Toutes les applis…");
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Vider le cache de quelle appli ?")
+                .setItems(names.toArray(new String[0]), (d, which) -> {
+                    if (which >= pkgs.size()) {
+                        openSettings(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS);
+                        return;
+                    }
+                    try {
+                        toast("Appuie sur « Vider le cache »");
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + pkgs.get(which))));
+                    } catch (Exception e) {
+                        openSettings(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS);
+                    }
+                })
+                .setNegativeButton("Fermer", null)
+                .show();
+    }
+
     private void editMenu(int slot) {
         final boolean big = slot < 4;
         final String[] items = big
@@ -1445,29 +1480,55 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** Cherche des titres récents d'une plateforme : films en streaming, puis films sans filtre d'offre, puis séries. */
+    private List<JSONObject> findNews(String key, int provider, String today) throws Exception {
+        String base = "https://api.themoviedb.org/3/discover/%s?api_key=" + key
+                + "&language=fr-FR&watch_region=FR&with_watch_providers=" + provider;
+        String[] urls = {
+                String.format(base, "movie") + "&with_watch_monetization_types=flatrate&sort_by=primary_release_date.desc"
+                        + "&primary_release_date.lte=" + today + "&vote_count.gte=10",
+                String.format(base, "movie") + "&sort_by=primary_release_date.desc"
+                        + "&primary_release_date.lte=" + today + "&vote_count.gte=5",
+                String.format(base, "tv") + "&sort_by=first_air_date.desc"
+                        + "&first_air_date.lte=" + today + "&vote_count.gte=5",
+                String.format(base, "movie") + "&sort_by=popularity.desc"
+        };
+        Exception last = null;
+        for (String u : urls) {
+            try {
+                JSONArray res = new JSONObject(httpGet(u)).getJSONArray("results");
+                List<JSONObject> ok = new ArrayList<>();
+                for (int i = 0; i < res.length() && ok.size() < 6; i++) {
+                    JSONObject m = res.getJSONObject(i);
+                    if (!m.isNull("backdrop_path") && !m.optString("backdrop_path").isEmpty()) ok.add(m);
+                }
+                if (!ok.isEmpty()) return ok;
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        if (last != null) throw last;
+        return new ArrayList<>();
+    }
+
     private void fetchNews() {
         final String key = prefs.getString("tmdb_key", "");
         if (key.isEmpty()) return;
-        prefs.edit().putLong("news_ts", System.currentTimeMillis()).putInt("news_ver", 2).apply();
+        prefs.edit().putLong("news_ts", System.currentTimeMillis()).putInt("news_ver", 3).apply();
         new Thread(() -> {
             String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
             int day = (int) (System.currentTimeMillis() / 86400000L);
-            boolean failed = false;
+            StringBuilder missing = new StringBuilder();
+            boolean netFail = false;
             for (int slot = 0; slot < 4; slot++) {
+                if (NEWS_PROVIDER[slot] <= 0) continue; // SmartTube : image fixe fournie avec l'appli
                 try {
-                    if (NEWS_PROVIDER[slot] <= 0) continue; // SmartTube : image fixe fournie avec l'appli
-                    final boolean trend = false;
-                    String json = httpGet("https://api.themoviedb.org/3/discover/movie?api_key=" + key
-                            + "&language=fr-FR&watch_region=FR&with_watch_providers=" + NEWS_PROVIDER[slot]
-                            + "&with_watch_monetization_types=flatrate&sort_by=primary_release_date.desc"
-                            + "&primary_release_date.lte=" + today + "&vote_count.gte=10");
-                    JSONArray res = new JSONObject(json).getJSONArray("results");
-                    List<JSONObject> ok = new ArrayList<>();
-                    for (int i = 0; i < res.length() && ok.size() < 6; i++) {
-                        JSONObject m = res.getJSONObject(i);
-                        if (!m.isNull("backdrop_path") && !m.optString("backdrop_path").isEmpty()) ok.add(m);
+                    List<JSONObject> ok = findNews(key, NEWS_PROVIDER[slot], today);
+                    if (ok.isEmpty()) {
+                        if (missing.length() > 0) missing.append(", ");
+                        missing.append(BIG_NAME[slot]);
+                        continue;
                     }
-                    if (ok.isEmpty()) continue;
                     JSONObject pick = ok.get(day % ok.size());
                     byte[] img = httpGetBytes("https://image.tmdb.org/t/p/w780" + pick.getString("backdrop_path"));
                     File out = new File(getFilesDir(), "news_" + slot + ".jpg");
@@ -1475,17 +1536,20 @@ public class MainActivity extends Activity {
                         fo.write(img);
                     }
                     String ttl = pick.optString("title", pick.optString("name", ""));
-                    prefs.edit().putString("news_title_" + slot, ttl)
-                            .putString("news_kind_" + slot, trend ? "Tendance" : "Nouveau").apply();
+                    prefs.edit().putString("news_title_" + slot, ttl).putString("news_kind_" + slot, "Nouveau").apply();
                     final int s2 = slot;
                     runOnUiThread(() -> tiles[s2].applyNews());
                 } catch (Exception e) {
-                    failed = true;
+                    netFail = true;
+                    if (missing.length() > 0) missing.append(", ");
+                    missing.append(BIG_NAME[slot]);
                 }
             }
-            if (failed) {
+            if (missing.length() > 0) {
                 prefs.edit().putLong("news_ts", System.currentTimeMillis() - NEWS_EVERY_MS + 15 * 60 * 1000L).apply();
-                runOnUiThread(() -> toast("Nouveautés : vérifie la clé TMDB et la connexion"));
+                final String msg = (netFail ? "Nouveautés impossibles pour : " : "Aucune nouveauté trouvée pour : ") + missing
+                        + (netFail ? " (vérifie la clé TMDB et la connexion)" : "");
+                runOnUiThread(() -> toast(msg));
             }
         }).start();
     }

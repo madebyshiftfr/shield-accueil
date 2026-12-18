@@ -346,16 +346,17 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Une tuile : fond en dégradé de couleur. Si l'appli fournit sa bannière Android TV,
-     * elle remplit la tuile ; sinon on affiche son icône et son nom.
+     * Une tuile : fond en dégradé de couleur, icône de l'appli dans une pastille translucide
+     * en haut à gauche, nom en bas à gauche.
      */
     private class Tile extends FrameLayout {
         final int slot;
         final boolean big;
         final int color;
         final int radius;
-        final ImageView banner;
+        final FrameLayout chip;
         final ImageView icon;
+        final TextView letter;
         final TextView label;
 
         Tile(int slot, boolean big, int color) {
@@ -363,7 +364,7 @@ public class MainActivity extends Activity {
             this.slot = slot;
             this.big = big;
             this.color = color;
-            this.radius = big ? 18 : 14;
+            this.radius = big ? 20 : 14;
             setFocusable(true);
             setClickable(true);
             setLongClickable(true);
@@ -372,29 +373,35 @@ public class MainActivity extends Activity {
             setForeground(ring(radius));
             focusZoom(this, big ? 1.04f : 1.07f);
 
-            banner = new ImageView(MainActivity.this);
-            banner.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            banner.setVisibility(GONE);
-            banner.setClipToOutline(true);
-            final float r = dp(radius);
-            banner.setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
-                }
-            });
-            addView(banner, new FrameLayout.LayoutParams(-1, -1));
-
             int pad = dp(big ? 18 : 10);
+            int chipSize = dp(big ? 76 : 46);
+
+            chip = new FrameLayout(MainActivity.this);
+            GradientDrawable chipBg = new GradientDrawable();
+            chipBg.setColor(0x33FFFFFF);
+            chipBg.setCornerRadius(dp(big ? 18 : 12));
+            chip.setBackground(chipBg);
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(chipSize, chipSize, Gravity.TOP | Gravity.START);
+            clp.setMargins(pad, pad, 0, 0);
+            addView(chip, clp);
+
+            int inner = dp(big ? 10 : 6);
             icon = new ImageView(MainActivity.this);
-            int size = dp(big ? 64 : 40);
-            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
-            ilp.setMargins(pad, pad, 0, 0);
-            addView(icon, ilp);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(-1, -1);
+            ilp.setMargins(inner, inner, inner, inner);
+            chip.addView(icon, ilp);
+
+            letter = new TextView(MainActivity.this);
+            letter.setTextColor(Color.WHITE);
+            letter.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 34 : 20);
+            letter.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            letter.setGravity(Gravity.CENTER);
+            chip.addView(letter, new FrameLayout.LayoutParams(-1, -1));
 
             label = new TextView(MainActivity.this);
             label.setTextColor(Color.WHITE);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 28 : 15);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 26 : 14);
             label.setTypeface(Typeface.create("sans-serif-medium", big ? Typeface.BOLD : Typeface.NORMAL));
             label.setMaxLines(2);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -413,61 +420,42 @@ public class MainActivity extends Activity {
             });
         }
 
-        private void showText(CharSequence text, boolean withIcon, Drawable ic, int bg) {
-            banner.setVisibility(GONE);
-            banner.setImageDrawable(null);
+        private void show(CharSequence text, Drawable ic, int bg) {
             setBackground(grad(bg, radius));
-            icon.setVisibility(withIcon ? VISIBLE : GONE);
-            icon.setImageDrawable(ic);
-            label.setVisibility(VISIBLE);
+            label.setTextColor(Color.WHITE);
             label.setText(text);
+            chip.setVisibility(VISIBLE);
+            icon.setImageDrawable(ic);
+            if (ic == null) {
+                letter.setVisibility(VISIBLE);
+                String t = text.toString().trim();
+                letter.setText(t.isEmpty() ? "" : t.substring(0, 1).toUpperCase(Locale.FRENCH));
+            } else {
+                letter.setVisibility(GONE);
+            }
         }
 
         void bind(String pkg) {
-            int empty = Color.parseColor("#1B2028");
             if (pkg.isEmpty() && !prefs.contains("slot" + slot) && !defaultName(slot).isEmpty()) {
                 // Préréglage pas encore installé : on montre son nom.
-                label.setTextColor(Color.WHITE);
-                showText(defaultName(slot), false, null, color);
+                show(defaultName(slot), null, color);
                 return;
             }
             if (pkg.isEmpty()) {
+                setBackground(grad(Color.parseColor("#1B2028"), radius));
+                chip.setVisibility(GONE);
                 label.setTextColor(Color.parseColor("#9AA4B2"));
-                showText("+  Ajouter", false, null, empty);
+                label.setText("+  Ajouter");
                 return;
             }
-            label.setTextColor(Color.WHITE);
             try {
                 android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                Drawable b = loadBanner(pkg);
-                if (b != null) {
-                    setBackground(grad(color, radius));
-                    banner.setImageDrawable(b);
-                    banner.setVisibility(VISIBLE);
-                    icon.setVisibility(GONE);
-                    label.setVisibility(GONE);
-                } else {
-                    showText(pm.getApplicationLabel(ai), true, pm.getApplicationIcon(ai), color);
-                }
+                show(pm.getApplicationLabel(ai), pm.getApplicationIcon(ai), color);
             } catch (PackageManager.NameNotFoundException e) {
                 // Appli pas installée : on garde le nom prévu, un appui ouvre le Play Store.
                 String dn = defaultName(slot);
-                showText(!dn.isEmpty() && !prefs.contains("slot" + slot) ? dn : pkg, false, null, color);
+                show(!dn.isEmpty() && !prefs.contains("slot" + slot) ? dn : pkg, null, color);
             }
-        }
-    }
-
-    /** Bannière officielle de l'appli pour Android TV (celle de l'accueil d'origine), si elle en a une. */
-    private Drawable loadBanner(String pkg) {
-        try {
-            Intent li = pm.getLeanbackLaunchIntentForPackage(pkg);
-            if (li != null && li.getComponent() != null) {
-                Drawable d = pm.getActivityBanner(li.getComponent());
-                if (d != null) return d;
-            }
-            return pm.getApplicationBanner(pkg);
-        } catch (Exception e) {
-            return null;
         }
     }
 
@@ -475,7 +463,12 @@ public class MainActivity extends Activity {
 
     private String slotPackage(int slot) {
         if (prefs.contains("slot" + slot)) return prefs.getString("slot" + slot, "");
-        if (slot < 4) return BIG_PKG[slot];
+        if (slot < 4) {
+            if (isInstalled(BIG_PKG[slot])) return BIG_PKG[slot];
+            String found = findByLabel(BIG_NAME[slot]);
+            if (found == null && slot == 2) found = findByLabel("Prime");
+            return found != null ? found : BIG_PKG[slot];
+        }
         String pkg = SMALL_PKG[slot - 4];
         String name = SMALL_NAME[slot - 4];
         if (name.isEmpty()) return "";

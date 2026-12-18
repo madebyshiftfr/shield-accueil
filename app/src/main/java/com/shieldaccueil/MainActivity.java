@@ -612,7 +612,6 @@ public class MainActivity extends Activity {
         left.addView(netText, nlp);
 
         addFootPill(f, "Libérer la RAM", v -> freeRam());
-        addFootPill(f, "Vider le cache", v -> cacheDialog());
         addFootPill(f, "Màj applis", v -> {
             toast("Dans le Play Store : profil, puis « Gérer les applis »");
             launch("com.android.vending", "Play Store");
@@ -1110,43 +1109,6 @@ public class MainActivity extends Activity {
     private void setSlot(int slot, String pkg) {
         prefs.edit().putString("slot" + slot, pkg).apply();
         tiles[slot].bind(pkg);
-    }
-
-    /**
-     * Une appli ne peut pas vider le cache des autres. On propose donc la liste des applis des tuiles :
-     * un appui ouvre la fiche de l'appli, où se trouve le bouton « Vider le cache » d'Android.
-     */
-    private void cacheDialog() {
-        final List<String> pkgs = new ArrayList<>();
-        final List<String> names = new ArrayList<>();
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            String pkg = slotPackage(i);
-            if (pkg.isEmpty() || pkgs.contains(pkg)) continue;
-            try {
-                CharSequence label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
-                pkgs.add(pkg);
-                names.add(label.toString());
-            } catch (PackageManager.NameNotFoundException ignored) {
-            }
-        }
-        names.add("Toutes les applis…");
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("Vider le cache de quelle appli ?")
-                .setItems(names.toArray(new String[0]), (d, which) -> {
-                    if (which >= pkgs.size()) {
-                        openSettings(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS);
-                        return;
-                    }
-                    try {
-                        toast("Appuie sur « Vider le cache »");
-                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:" + pkgs.get(which))));
-                    } catch (Exception e) {
-                        openSettings(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS);
-                    }
-                })
-                .setNegativeButton("Fermer", null)
-                .show();
     }
 
     private void editMenu(int slot) {

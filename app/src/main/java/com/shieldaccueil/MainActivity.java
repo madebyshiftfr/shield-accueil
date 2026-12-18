@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
     private static final String DEFAULT_LAT = "48.0061";
     private static final String DEFAULT_LON = "0.1996";
     private static final long WEATHER_EVERY_MS = 30 * 60 * 1000L;
-    private static final long UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000L;
+    private static final long UPDATE_CHECK_EVERY_MS = 15 * 60 * 1000L;
     private static final long IDLE_BEFORE_SAVER_MS = 5 * 60 * 1000L;
 
     // Modes anti-veille
@@ -567,7 +567,8 @@ public class MainActivity extends Activity {
         f.setOrientation(LinearLayout.HORIZONTAL);
         f.setGravity(Gravity.CENTER_VERTICAL);
         f.setClipChildren(false);
-        f.setPadding(dp(8), dp(4), dp(8), 0);
+        f.setPadding(dp(16), dp(7), dp(10), dp(7));
+        f.setBackground(card(0xFF8892A6, 100, false));
 
         storageBar = new Bar(this);
         storageText = footText();
@@ -627,13 +628,31 @@ public class MainActivity extends Activity {
     }
 
     private void addFootPill(LinearLayout f, String text, View.OnClickListener click) {
+        int accent;
+        switch (text) {
+            case "Libérer la RAM": accent = 0xFF4ADE80; break;
+            case "Vider le cache": accent = 0xFFFBBF24; break;
+            case "Màj applis": accent = 0xFF5AA9FF; break;
+            default: accent = 0xFFA78BFA;
+        }
         TextView b = new TextView(this);
         b.setText(text);
-        b.setTextColor(Color.parseColor("#EEF1F5"));
+        b.setTextColor(blend(accent, Color.WHITE, 0.55f));
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setSingleLine(true);
-        b.setPadding(dp(12), dp(6), dp(12), dp(6));
-        b.setBackground(grad(Color.parseColor("#2A313C"), 100));
+        b.setPadding(dp(13), dp(6), dp(13), dp(6));
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(accent, 0x55), withAlpha(accent, 0x1A)});
+        base.setCornerRadius(dp(100));
+        base.setStroke(dp(1), withAlpha(accent, 0x80));
+        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x40FFFFFF, 0x00FFFFFF});
+        gloss.setCornerRadius(dp(100));
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{base, gloss});
+        ld.setLayerHeight(1, dp(16));
+        ld.setLayerGravity(1, Gravity.TOP);
+        b.setBackground(ld);
         b.setForeground(ring(100));
         b.setFocusable(true);
         b.setClickable(true);
@@ -859,7 +878,7 @@ public class MainActivity extends Activity {
 
             label = new TextView(MainActivity.this);
             label.setTextColor(Color.WHITE);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 30 : 16);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 30 : 13);
             label.setTypeface(Typeface.create("sans-serif-medium", big ? Typeface.BOLD : Typeface.NORMAL));
             label.setMaxLines(2);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1284,6 +1303,7 @@ public class MainActivity extends Activity {
     private void showCachedWeather() {
         String cached = prefs.getString("weather", "");
         weatherView.setText(cached.isEmpty() ? "--°  " + cityName() : cached);
+        weatherView.setBackground(grad(prefs.getInt("weather_color", 0xFF2B6CB0), 100));
     }
 
     private void fetchWeather() {
@@ -1294,11 +1314,14 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String json = httpGet("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-                        + "&current=temperature_2m,weather_code"
+                        + "&current=temperature_2m,weather_code,is_day"
                         + "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto");
                 JSONObject cur = new JSONObject(json).getJSONObject("current");
                 long t = Math.round(cur.getDouble("temperature_2m"));
-                String text = t + "°  " + weatherText(cur.getInt("weather_code")) + "  ·  " + city;
+                int code = cur.getInt("weather_code");
+                boolean day = cur.optInt("is_day", 1) == 1;
+                String text = weatherIcon(code, day) + "  " + t + "°  " + weatherText(code) + "  ·  " + city;
+                final int wcolor = weatherColor(code, day);
                 StringBuilder fc = new StringBuilder();
                 try {
                     JSONObject daily = new JSONObject(json).getJSONObject("daily");
@@ -1324,12 +1347,37 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                     fc.setLength(0);
                 }
-                prefs.edit().putString("weather", text).putString("forecast", fc.toString()).apply();
-                runOnUiThread(() -> weatherView.setText(text));
+                prefs.edit().putString("weather", text).putInt("weather_color", wcolor).putString("forecast", fc.toString()).apply();
+                runOnUiThread(() -> { weatherView.setText(text); weatherView.setBackground(grad(wcolor, 100)); });
             } catch (Exception e) {
                 lastWeather = System.currentTimeMillis() - WEATHER_EVERY_MS + 5 * 60 * 1000L; // on réessaie dans 5 min
             }
         }).start();
+    }
+
+    /** Pictogramme du temps (lune la nuit quand le ciel est dégagé). */
+    private static String weatherIcon(int code, boolean day) {
+        if (code == 0) return day ? "\u2600\uFE0F" : "\uD83C\uDF19";
+        if (code <= 2) return day ? "\u26C5" : "\u2601\uFE0F";
+        if (code == 3) return "\u2601\uFE0F";
+        if (code == 45 || code == 48) return "\uD83C\uDF2B\uFE0F";
+        if (code >= 51 && code <= 67) return "\uD83C\uDF27\uFE0F";
+        if (code >= 71 && code <= 77) return "\u2744\uFE0F";
+        if (code >= 80 && code <= 82) return "\uD83C\uDF26\uFE0F";
+        if (code >= 85 && code <= 86) return "\uD83C\uDF28\uFE0F";
+        if (code >= 95) return "\u26C8\uFE0F";
+        return "\uD83C\uDF21\uFE0F";
+    }
+
+    /** Couleur de la pastille selon le temps. */
+    private static int weatherColor(int code, boolean day) {
+        if (code >= 95) return 0xFF5B3FA8;
+        if (code >= 71 && code <= 77 || code >= 85 && code <= 86) return 0xFF5B8DB8;
+        if (code >= 51 && code <= 67 || code >= 80 && code <= 82) return 0xFF3B5E8C;
+        if (code == 45 || code == 48 || code == 3) return 0xFF5A6678;
+        if (!day) return 0xFF2A2F7A;
+        if (code == 0) return 0xFF2B7BD6;
+        return 0xFF3F7FB5;
     }
 
     private static String weatherText(int code) {

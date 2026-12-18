@@ -416,7 +416,7 @@ public class MainActivity extends Activity {
         addPill(bar, "Recherche", R.drawable.ic_lc_search, 0xFFDCE2EC, false, v -> openSearch());
         addPill(bar, "Réseau", R.drawable.ic_lc_wifi, 0xFFDCE2EC, false, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
         addPill(bar, "Réglages", R.drawable.ic_lc_settings, 0xFFDCE2EC, false, v -> openSettings(Settings.ACTION_SETTINGS));
-        addPill(bar, "Mise à jour", R.drawable.ic_lc_download, 0xFFDCE2EC, true, v -> checkUpdate(false));
+        addPill(bar, "Mise à jour", R.drawable.ic_lc_circle_arrow_up, 0xFFDCE2EC, true, v -> checkUpdate(false));
         addPill(bar, "Veille", R.drawable.ic_lc_moon, 0xFFDCE2EC, false, v -> sleepDialog());
         return bar;
     }
@@ -574,7 +574,7 @@ public class MainActivity extends Activity {
         f.setOrientation(LinearLayout.HORIZONTAL);
         f.setGravity(Gravity.CENTER_VERTICAL);
         f.setClipChildren(false);
-        f.setPadding(dp(48), dp(9), dp(40), dp(9));
+        f.setPadding(dp(44), dp(9), dp(44), dp(9));
         f.setBackground(footerBg());
 
         storageBar = new Bar(this);
@@ -589,6 +589,8 @@ public class MainActivity extends Activity {
 
         netText = footText();
         netText.setTextColor(Color.parseColor("#9AA4B2"));
+        netText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        netText.setMaxWidth(dp(190));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-2, -2);
         nlp.leftMargin = dp(18);
         f.addView(netText, nlp);
@@ -634,40 +636,64 @@ public class MainActivity extends Activity {
         return m;
     }
 
+    /** Bouton du pied de page : rond avec une icône Lucide, le nom se déplie quand il est sélectionné (comme le bandeau). */
     private void addFootPill(LinearLayout f, String text, View.OnClickListener click) {
         int iconRes;
         switch (text) {
             case "Libérer la RAM": iconRes = R.drawable.ic_lc_memory_stick; break;
             case "Vider le cache": iconRes = R.drawable.ic_lc_trash; break;
-            case "Màj applis": iconRes = R.drawable.ic_lc_refresh_cw; break;
+            case "Màj applis": iconRes = R.drawable.ic_lc_store; break;
             default: iconRes = R.drawable.ic_lc_layout_grid;
         }
-        TextView b = new TextView(this);
-        b.setText(text);
-        b.setTextColor(0xFFDCE2EC);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        b.setTypeface(font(R.font.nunito_semibold));
-        b.setSingleLine(true);
-        b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(12), dp(6), dp(13), dp(6));
-        Drawable ic = getDrawable(iconRes).mutate();
-        ic.setTint(0xFFDCE2EC);
-        ic.setBounds(0, 0, dp(15), dp(15));
-        b.setCompoundDrawables(ic, null, null, null);
-        b.setCompoundDrawablePadding(dp(6));
-        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xCC3A404B, 0xCC262A33});
-        base.setCornerRadius(dp(100));
-        base.setStroke(dp(1), 0x26FFFFFF);
-        b.setBackground(new LayerDrawable(new Drawable[]{base, gloss(100, 0x30)}));
+        final LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setGravity(Gravity.CENTER);
+        b.setMinimumHeight(dp(34));
+        b.setMinimumWidth(dp(34));
+        b.setPadding(dp(9), 0, dp(9), 0);
+        b.setContentDescription(text);
+        b.setBackground(footBtnBg(false));
+
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(iconRes);
+        ic.setColorFilter(0xFFDCE2EC);
+        b.addView(ic, new LinearLayout.LayoutParams(dp(17), dp(17)));
+
+        final TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(0xFFF1F4F9);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setTypeface(font(R.font.nunito_semibold));
+        t.setSingleLine(true);
+        t.setVisibility(View.GONE);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+        tlp.leftMargin = dp(6);
+        b.addView(t, tlp);
+
         b.setForeground(ring(100));
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(click);
-        focusZoom(b, 1.08f);
+        b.setOutlineProvider(null);
+        b.setOnFocusChangeListener((v, focused) -> {
+            b.setBackground(footBtnBg(focused));
+            t.setVisibility(focused ? View.VISIBLE : View.GONE);
+            b.setTranslationZ(focused ? dp(4) : 0);
+            b.animate().setStartDelay(0).scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .setDuration(170).start();
+        });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.leftMargin = dp(8);
         f.addView(b, lp);
+    }
+
+    private Drawable footBtnBg(boolean focused) {
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                focused ? new int[]{0xE04A515E, 0xE0343A45} : new int[]{0xCC3A404B, 0xCC262A33});
+        base.setCornerRadius(dp(100));
+        base.setStroke(dp(1), focused ? 0x40FFFFFF : 0x26FFFFFF);
+        return new LayerDrawable(new Drawable[]{base, gloss(100, 0x30)});
     }
 
     /** Pied de page classique : fond givré (verre dépoli sombre) et fine ligne de séparation en haut. */

@@ -654,14 +654,15 @@ public class MainActivity extends Activity {
         b.setTypeface(font(R.font.nunito_semibold));
         b.setSingleLine(true);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(20), dp(10), dp(20), dp(10));
         b.setBackground(footBtnBg(false));
+        b.setPadding(dp(20), dp(10), dp(20), dp(10));
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(click);
         b.setOutlineProvider(null);
         b.setOnFocusChangeListener((v, focused) -> {
             b.setBackground(footBtnBg(focused));
+            b.setPadding(dp(20), dp(10), dp(20), dp(10));
                         b.animate().setStartDelay(0).scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
                     .setDuration(170).start();
@@ -912,7 +913,7 @@ public class MainActivity extends Activity {
 
             label = new TextView(MainActivity.this);
             label.setTextColor(Color.WHITE);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 30 : 13);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 30 : 11);
             label.setTypeface(font(big ? R.font.nunito_bold : R.font.nunito_semibold));
             label.setMaxLines(2);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);

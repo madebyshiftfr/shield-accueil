@@ -416,7 +416,7 @@ public class MainActivity extends Activity {
         addPill(bar, "Recherche", R.drawable.ic_lc_search, 0xFFDCE2EC, false, v -> openSearch());
         addPill(bar, "Réseau", R.drawable.ic_lc_wifi, 0xFFDCE2EC, false, v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
         addPill(bar, "Réglages", R.drawable.ic_lc_settings, 0xFFDCE2EC, false, v -> openSettings(Settings.ACTION_SETTINGS));
-        addPill(bar, "Mise à jour", R.drawable.ic_lc_circle_arrow_up, 0xFFDCE2EC, true, v -> checkUpdate(false));
+        addPill(bar, "Mise à jour", R.drawable.ic_lc_refresh_cw, 0xFFDCE2EC, true, v -> checkUpdate(false));
         addPill(bar, "Veille", R.drawable.ic_lc_moon, 0xFFDCE2EC, false, v -> sleepDialog());
         return bar;
     }
@@ -574,29 +574,30 @@ public class MainActivity extends Activity {
         f.setOrientation(LinearLayout.HORIZONTAL);
         f.setGravity(Gravity.CENTER_VERTICAL);
         f.setClipChildren(false);
-        f.setPadding(dp(44), dp(9), dp(44), dp(9));
+        f.setPadding(dp(40), dp(9), dp(40), dp(9));
         f.setBackground(footerBg());
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.HORIZONTAL);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+        f.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
 
         storageBar = new Bar(this);
         storageText = footText();
-        f.addView(meter("Stockage", storageBar, storageText));
+        left.addView(meter("Stockage", storageBar, storageText));
 
         ramBar = new Bar(this);
         ramText = footText();
         LinearLayout ram = meter("RAM", ramBar, ramText);
         ((LinearLayout.LayoutParams) ram.getLayoutParams()).leftMargin = dp(18);
-        f.addView(ram);
+        left.addView(ram);
 
         netText = footText();
         netText.setTextColor(Color.parseColor("#9AA4B2"));
         netText.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        netText.setMaxWidth(dp(190));
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-2, -2);
-        nlp.leftMargin = dp(18);
-        f.addView(netText, nlp);
-
-        View spacer = new View(this);
-        f.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        nlp.leftMargin = dp(16);
+        left.addView(netText, nlp);
 
         addFootPill(f, "Libérer la RAM", v -> freeRam());
         addFootPill(f, "Vider le cache", v -> {
@@ -627,7 +628,7 @@ public class MainActivity extends Activity {
         l.setTextColor(Color.parseColor("#9AA4B2"));
         l.setText(label);
         m.addView(l);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(48), dp(6));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(38), dp(6));
         blp.leftMargin = dp(6);
         blp.rightMargin = dp(6);
         m.addView(bar, blp);
@@ -636,40 +637,17 @@ public class MainActivity extends Activity {
         return m;
     }
 
-    /** Bouton du pied de page : rond avec une icône Lucide, le nom se déplie quand il est sélectionné (comme le bandeau). */
+    /** Bouton du pied de page : pilule gris sombre glossy avec son texte (toujours visible). */
     private void addFootPill(LinearLayout f, String text, View.OnClickListener click) {
-        int iconRes;
-        switch (text) {
-            case "Libérer la RAM": iconRes = R.drawable.ic_lc_memory_stick; break;
-            case "Vider le cache": iconRes = R.drawable.ic_lc_trash; break;
-            case "Màj applis": iconRes = R.drawable.ic_lc_store; break;
-            default: iconRes = R.drawable.ic_lc_layout_grid;
-        }
-        final LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.HORIZONTAL);
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextColor(0xFFE6EAF2);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setTypeface(font(R.font.nunito_semibold));
+        b.setSingleLine(true);
         b.setGravity(Gravity.CENTER);
-        b.setMinimumHeight(dp(34));
-        b.setMinimumWidth(dp(34));
-        b.setPadding(dp(9), 0, dp(9), 0);
-        b.setContentDescription(text);
+        b.setPadding(dp(12), dp(7), dp(12), dp(7));
         b.setBackground(footBtnBg(false));
-
-        ImageView ic = new ImageView(this);
-        ic.setImageResource(iconRes);
-        ic.setColorFilter(0xFFDCE2EC);
-        b.addView(ic, new LinearLayout.LayoutParams(dp(17), dp(17)));
-
-        final TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextColor(0xFFF1F4F9);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        t.setTypeface(font(R.font.nunito_semibold));
-        t.setSingleLine(true);
-        t.setVisibility(View.GONE);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
-        tlp.leftMargin = dp(6);
-        b.addView(t, tlp);
-
         b.setForeground(ring(100));
         b.setFocusable(true);
         b.setClickable(true);
@@ -677,7 +655,6 @@ public class MainActivity extends Activity {
         b.setOutlineProvider(null);
         b.setOnFocusChangeListener((v, focused) -> {
             b.setBackground(footBtnBg(focused));
-            t.setVisibility(focused ? View.VISIBLE : View.GONE);
             b.setTranslationZ(focused ? dp(4) : 0);
             b.animate().setStartDelay(0).scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))

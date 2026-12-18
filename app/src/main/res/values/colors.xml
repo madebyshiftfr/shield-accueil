@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0A0C0F</color>
+    <color name="pill">#1B2028</color>
+    <color name="pill_focus">#2A313C</color>
+    <color name="fg">#EEF1F5</color>
+    <color name="muted">#9AA4B2</color>
+</resources>

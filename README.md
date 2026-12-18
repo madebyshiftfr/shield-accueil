@@ -1,0 +1,39 @@
+# Accueil Shield
+
+Un écran d'accueil léger pour NVIDIA Shield TV (Android TV) : bandeau avec heure, météo et boutons,
+4 grosses tuiles au centre et 8 petites tuiles modifiables autour.
+
+- Aucune image, aucun service en arrière-plan, une seule animation (léger zoom du focus).
+- Météo via Open-Meteo, mise à jour environ toutes les 30 minutes.
+- Appui maintenu sur OK : changer ou retirer une tuile.
+
+## Installer sur la Shield
+
+1. Installer l'appli **Downloader** depuis le Play Store de la Shield.
+2. Autoriser Downloader à installer des applis inconnues quand la Shield le demande.
+3. Dans Downloader, saisir l'adresse de l'APK :
+   `https://github.com/madebyshiftfr/shield-accueil/releases/latest/download/Accueil-Shield.apk`
+4. Installer.
+
+## Démarrer à la place de l'accueil Android (une seule fois)
+
+Depuis un ordinateur sur le même Wi-Fi, avec le débogage USB / réseau activé sur la Shield :
+
+```
+adb connect ADRESSE_IP_DE_LA_SHIELD:5555
+adb shell pm disable-user --user 0 com.google.android.tvlauncher
+```
+
+Pour revenir à l'accueil d'origine :
+
+```
+adb shell pm enable com.google.android.tvlauncher
+```
+
+## Compiler
+
+```
+gradle assembleRelease
+```
+
+Il faut le SDK Android (plateforme 34) ; l'APK est généré dans `app/build/outputs/apk/release/`.

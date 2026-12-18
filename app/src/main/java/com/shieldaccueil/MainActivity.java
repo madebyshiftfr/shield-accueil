@@ -14,6 +14,8 @@ import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Canvas;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
@@ -61,6 +63,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -90,6 +94,9 @@ public class MainActivity extends Activity {
     private static final String DEFAULT_LAT = "48.0061";
     private static final String DEFAULT_LON = "0.1996";
     private static final long WEATHER_EVERY_MS = 30 * 60 * 1000L;
+    /** Identifiants TMDB des plateformes pour les 4 grosses tuiles (0 = pas de nouveautés). Netflix, SmartTube, Prime, Disney+. */
+    private static final int[] NEWS_PROVIDER = {8, 0, 119, 337};
+    private static final long NEWS_EVERY_MS = 6 * 60 * 60 * 1000L;
     private static final long UPDATE_CHECK_EVERY_MS = 15 * 60 * 1000L;
     private static final long IDLE_BEFORE_SAVER_MS = 5 * 60 * 1000L;
 
@@ -210,6 +217,10 @@ public class MainActivity extends Activity {
         if (!introPlayed) {
             introPlayed = true;
             getWindow().getDecorView().post(this::playIntro);
+        }
+        if (!prefs.getString("tmdb_key", "").isEmpty()
+                && System.currentTimeMillis() - prefs.getLong("news_ts", 0) > NEWS_EVERY_MS) {
+            fetchNews();
         }
         if (System.currentTimeMillis() - lastUpdateCheck > UPDATE_CHECK_EVERY_MS) {
             lastUpdateCheck = System.currentTimeMillis();
@@ -849,6 +860,9 @@ public class MainActivity extends Activity {
         final ImageView icon;
         final TextView letter;
         final TextView label;
+        ImageView poster;
+        View scrim;
+        TextView sub;
 
         Tile(int slot, boolean big, int color) {
             super(MainActivity.this);
@@ -908,6 +922,39 @@ public class MainActivity extends Activity {
             llp.setMargins(pad, 0, pad, pad);
             addView(label, llp);
 
+            if (big) {
+                poster = new ImageView(MainActivity.this);
+                poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                poster.setAlpha(0.9f);
+                poster.setClipToOutline(true);
+                final float rad = dp(radius);
+                poster.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), rad);
+                    }
+                });
+                poster.setVisibility(GONE);
+                addView(poster, 0, new FrameLayout.LayoutParams(-1, -1));
+                scrim = new View(MainActivity.this);
+                GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x22000000, 0x00000000, 0xCC000000});
+                sg.setCornerRadius(rad);
+                scrim.setBackground(sg);
+                scrim.setVisibility(GONE);
+                addView(scrim, 1, new FrameLayout.LayoutParams(-1, -1));
+                sub = new TextView(MainActivity.this);
+                sub.setTextColor(0xFFE6EAF2);
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                sub.setTypeface(font(R.font.nunito_semibold));
+                sub.setSingleLine(true);
+                sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                sub.setVisibility(GONE);
+                FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
+                slp.setMargins(pad, 0, pad, pad + dp(40));
+                addView(sub, slp);
+            }
+
             setOnClickListener(v -> {
                 String pkg = slotPackage(slot);
                 if (pkg.isEmpty() && (prefs.contains("slot" + slot) || defaultName(slot).isEmpty())) chooseApp(slot);
@@ -934,7 +981,33 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Affiche la nouveauté de la plateforme (affiche + titre) si on en a une et que la tuile est celle d'origine. */
+        void applyNews() {
+            if (!big || poster == null) return;
+            boolean ok = false;
+            String title = prefs.getString("news_title_" + slot, "");
+            File f = new File(getFilesDir(), "news_" + slot + ".jpg");
+            if (NEWS_PROVIDER[slot] > 0 && !prefs.getString("tmdb_key", "").isEmpty()
+                    && !prefs.contains("slot" + slot) && !title.isEmpty() && f.exists()) {
+                Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+                if (bmp != null) {
+                    poster.setImageBitmap(bmp);
+                    sub.setText("Nouveau · " + title);
+                    ok = true;
+                }
+            }
+            poster.setVisibility(ok ? VISIBLE : GONE);
+            scrim.setVisibility(ok ? VISIBLE : GONE);
+            sub.setVisibility(ok ? VISIBLE : GONE);
+            if (!ok) poster.setImageDrawable(null);
+        }
+
         void bind(String pkg) {
+            bindInner(pkg);
+            applyNews();
+        }
+
+        private void bindInner(String pkg) {
             if (pkg.isEmpty() && !prefs.contains("slot" + slot) && !defaultName(slot).isEmpty()) {
                 // Préréglage pas encore installé : on montre son nom.
                 show(defaultName(slot), null, color);
@@ -1025,12 +1098,16 @@ public class MainActivity extends Activity {
     }
 
     private void editMenu(int slot) {
-        final String[] items = {"Changer d'appli", "Retirer"};
+        final boolean big = slot < 4;
+        final String[] items = big
+                ? new String[]{"Changer d'appli", "Retirer", "Nouveautés (clé TMDB)"}
+                : new String[]{"Changer d'appli", "Retirer"};
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Cette tuile")
                 .setItems(items, (d, which) -> {
                     if (which == 0) chooseApp(slot);
-                    else setSlot(slot, "");
+                    else if (which == 1) setSlot(slot, "");
+                    else newsDialog();
                 })
                 .show();
     }
@@ -1311,6 +1388,100 @@ public class MainActivity extends Activity {
                 while ((line = r.readLine()) != null) sb.append(line);
             }
             return sb.toString();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    // ------------------------------------------------------------------ nouveautés des plateformes (TMDB)
+
+    private void newsDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), dp(4));
+        TextView info = new TextView(this);
+        info.setText("Affiche une nouveauté de la plateforme sur la tuile (Netflix, Prime Video, Disney+).\n\n"
+                + "Il faut une clé gratuite : themoviedb.org, Paramètres, API.\n\n"
+                + "Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.");
+        info.setTextColor(0xFFB8C0CC);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        box.addView(info, new LinearLayout.LayoutParams(-1, -2));
+        final EditText input = new EditText(this);
+        input.setHint("Clé API TMDB");
+        input.setSingleLine(true);
+        input.setText(prefs.getString("tmdb_key", ""));
+        box.addView(input, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Nouveautés")
+                .setView(box)
+                .setPositiveButton("Enregistrer", (d, w) -> {
+                    String k = input.getText().toString().trim();
+                    prefs.edit().putString("tmdb_key", k).putLong("news_ts", 0).apply();
+                    if (k.isEmpty()) {
+                        for (Tile t : tiles) t.applyNews();
+                    } else {
+                        toast("Recherche des nouveautés…");
+                        fetchNews();
+                    }
+                })
+                .setNegativeButton("Annuler", null)
+                .show();
+    }
+
+    private void fetchNews() {
+        final String key = prefs.getString("tmdb_key", "");
+        if (key.isEmpty()) return;
+        prefs.edit().putLong("news_ts", System.currentTimeMillis()).apply();
+        new Thread(() -> {
+            String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+            int day = (int) (System.currentTimeMillis() / 86400000L);
+            boolean failed = false;
+            for (int slot = 0; slot < 4; slot++) {
+                if (NEWS_PROVIDER[slot] <= 0) continue;
+                try {
+                    String json = httpGet("https://api.themoviedb.org/3/discover/movie?api_key=" + key
+                            + "&language=fr-FR&watch_region=FR&with_watch_providers=" + NEWS_PROVIDER[slot]
+                            + "&with_watch_monetization_types=flatrate&sort_by=primary_release_date.desc"
+                            + "&primary_release_date.lte=" + today + "&vote_count.gte=10");
+                    JSONArray res = new JSONObject(json).getJSONArray("results");
+                    List<JSONObject> ok = new ArrayList<>();
+                    for (int i = 0; i < res.length() && ok.size() < 6; i++) {
+                        JSONObject m = res.getJSONObject(i);
+                        if (!m.isNull("backdrop_path") && !m.optString("backdrop_path").isEmpty()) ok.add(m);
+                    }
+                    if (ok.isEmpty()) continue;
+                    JSONObject pick = ok.get(day % ok.size());
+                    byte[] img = httpGetBytes("https://image.tmdb.org/t/p/w780" + pick.getString("backdrop_path"));
+                    File out = new File(getFilesDir(), "news_" + slot + ".jpg");
+                    try (FileOutputStream fo = new FileOutputStream(out)) {
+                        fo.write(img);
+                    }
+                    prefs.edit().putString("news_title_" + slot, pick.optString("title", "")).apply();
+                    final int s2 = slot;
+                    runOnUiThread(() -> tiles[s2].applyNews());
+                } catch (Exception e) {
+                    failed = true;
+                }
+            }
+            if (failed) {
+                prefs.edit().putLong("news_ts", System.currentTimeMillis() - NEWS_EVERY_MS + 15 * 60 * 1000L).apply();
+                runOnUiThread(() -> toast("Nouveautés : vérifie la clé TMDB et la connexion"));
+            }
+        }).start();
+    }
+
+    private byte[] httpGetBytes(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(15000);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            }
+            return bo.toByteArray();
         } finally {
             c.disconnect();
         }

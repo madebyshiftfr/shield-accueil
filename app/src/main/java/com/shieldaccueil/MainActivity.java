@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
     private long lastWeather = 0;
 
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.FRENCH);
-    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE'\\n'd MMMM", Locale.FRENCH);
+    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE d MMMM", Locale.FRENCH);
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -255,19 +255,24 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setClipChildren(false);
 
+        LinearLayout clockCol = new LinearLayout(this);
+        clockCol.setOrientation(LinearLayout.VERTICAL);
+
         clockView = new TextView(this);
         clockView.setTextColor(Color.parseColor("#EEF1F5"));
         clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
         clockView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         clockView.setIncludeFontPadding(false);
-        bar.addView(clockView);
+        clockCol.addView(clockView);
 
         dateView = new TextView(this);
         dateView.setTextColor(Color.parseColor("#9AA4B2"));
         dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        dateView.setSingleLine(true);
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(-2, -2);
-        dateLp.leftMargin = dp(14);
-        bar.addView(dateView, dateLp);
+        dateLp.topMargin = dp(2);
+        clockCol.addView(dateView, dateLp);
+        bar.addView(clockCol);
 
         weatherView = new TextView(this);
         weatherView.setTextColor(Color.parseColor("#EEF1F5"));

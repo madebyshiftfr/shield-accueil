@@ -467,6 +467,9 @@ public class MainActivity extends Activity {
         b.setOnFocusChangeListener((v, focused) -> {
             b.setBackground(glassBg(focused));
             ic.setColorFilter(focused ? 0xFF0D0F12 : accent);
+            ic.animate().cancel();
+            ic.animate().scaleX(focused ? 1.18f : 1f).scaleY(focused ? 1.18f : 1f).setDuration(240)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
             t.setVisibility(focused ? View.VISIBLE : View.GONE);
             b.setTranslationZ(focused ? dp(4) : 0);
             b.animate().setStartDelay(0).scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
@@ -862,6 +865,8 @@ public class MainActivity extends Activity {
         ImageView poster;
         View scrim;
         TextView sub;
+        View shine;
+        FrameLayout shineBox;
 
         Tile(int slot, boolean big, int color) {
             super(MainActivity.this);
@@ -875,7 +880,7 @@ public class MainActivity extends Activity {
             setClipChildren(false);
             setBackground(card(color, radius, false));
             setForeground(ring(radius));
-            focusZoom(this, big ? 1.04f : 1.07f, () -> setGlow(color));
+            focusZoom(this, big ? 1.04f : 1.07f, () -> { setGlow(color); playShine(); });
 
             int pad = dp(big ? 18 : 10);
             int chipSize = dp(big ? 52 : 34);
@@ -954,10 +959,40 @@ public class MainActivity extends Activity {
                 addView(sub, slp);
             }
 
+            // Reflet de lumière : une bande diagonale qui balaye la tuile quand elle est sélectionnée (une seule fois).
+            shineBox = new FrameLayout(MainActivity.this);
+            shineBox.setClipToOutline(true);
+            final float srad = dp(radius);
+            shineBox.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), srad);
+                }
+            });
+            shine = new View(MainActivity.this);
+            shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0x00FFFFFF, 0x30FFFFFF, 0x00FFFFFF}));
+            shine.setRotation(16f);
+            shine.setVisibility(INVISIBLE);
+            shineBox.addView(shine, new FrameLayout.LayoutParams(dp(90), dp(700), Gravity.START | Gravity.CENTER_VERTICAL));
+            addView(shineBox, big ? 2 : 0, new FrameLayout.LayoutParams(-1, -1));
+
             setOnClickListener(v -> {
                 String pkg = slotPackage(slot);
-                if (pkg.isEmpty() && (prefs.contains("slot" + slot) || defaultName(slot).isEmpty())) chooseApp(slot);
-                else launch(pkg, defaultName(slot));
+                if (pkg.isEmpty() && (prefs.contains("slot" + slot) || defaultName(slot).isEmpty())) {
+                    chooseApp(slot);
+                } else {
+                    // Petit zoom-fondu avant de lancer l'appli.
+                    final float base = big ? 1.04f : 1.07f;
+                    animate().cancel();
+                    animate().scaleX(base * 1.07f).scaleY(base * 1.07f).alpha(0.7f).setDuration(120)
+                            .withEndAction(() -> {
+                                launch(pkg, defaultName(slot));
+                                setAlpha(1f);
+                                setScaleX(base);
+                                setScaleY(base);
+                            }).start();
+                }
             });
             setOnLongClickListener(v -> {
                 editMenu(slot);
@@ -978,6 +1013,26 @@ public class MainActivity extends Activity {
             } else {
                 letter.setVisibility(GONE);
             }
+        }
+
+        void playShine() {
+            if (shine == null || getWidth() == 0) return;
+            shine.animate().cancel();
+            shine.setVisibility(VISIBLE);
+            shine.setTranslationX(-dp(120));
+            shine.animate().translationX(getWidth() + dp(40)).setDuration(520)
+                    .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
+                    .withEndAction(() -> shine.setVisibility(INVISIBLE)).start();
+        }
+
+        /** Léger enfoncement quand on appuie sur OK. */
+        @Override
+        public void setPressed(boolean pressed) {
+            super.setPressed(pressed);
+            if (getWidth() == 0) return;
+            float base = isFocused() ? (big ? 1.04f : 1.07f) : 1f;
+            animate().scaleX(pressed ? base * 0.96f : base).scaleY(pressed ? base * 0.96f : base)
+                    .setDuration(90).start();
         }
 
         /** Affiche la nouveauté de la plateforme (affiche + titre) si on en a une et que la tuile est celle d'origine. */

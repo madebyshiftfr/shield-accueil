@@ -1802,10 +1802,25 @@ public class MainActivity extends Activity {
             final int seq = ++searchSeq;
             new Thread(() -> {
                 try {
-                    String json = httpGet("https://geocoding-api.open-meteo.com/v1/search?name="
-                            + URLEncoder.encode(q, "UTF-8") + "&count=6&language=fr&format=json");
-                    JSONObject root = new JSONObject(json);
-                    JSONArray res = root.optJSONArray("results");
+                    // France d'abord (avec tolérance sur la fin du nom : « Conneré » → « Conner »),
+                    // puis le reste du monde.
+                    JSONArray res = new JSONArray();
+                    String fr = q;
+                    JSONArray frRes = null;
+                    while (fr.length() >= 3) {
+                        JSONObject r = new JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/search?name="
+                                + URLEncoder.encode(fr, "UTF-8") + "&count=6&language=fr&format=json&countryCode=FR"));
+                        frRes = r.optJSONArray("results");
+                        if (frRes != null && frRes.length() > 0) break;
+                        fr = fr.substring(0, fr.length() - 1);
+                    }
+                    if (frRes != null) for (int i = 0; i < frRes.length(); i++) res.put(frRes.get(i));
+                    JSONArray world = new JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/search?name="
+                            + URLEncoder.encode(q, "UTF-8") + "&count=6&language=fr&format=json")).optJSONArray("results");
+                    if (world != null) for (int i = 0; i < world.length(); i++) {
+                        JSONObject w = world.getJSONObject(i);
+                        if (!"FR".equals(w.optString("country_code"))) res.put(w);
+                    }
                     final List<String> l = new ArrayList<>();
                     final List<String[]> f = new ArrayList<>();
                     if (res != null) {

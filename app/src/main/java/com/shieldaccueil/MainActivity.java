@@ -589,7 +589,7 @@ public class MainActivity extends Activity {
         f.setOrientation(LinearLayout.HORIZONTAL);
         f.setGravity(Gravity.CENTER_VERTICAL);
         f.setClipChildren(false);
-        f.setPadding(dp(40), dp(10), dp(40), dp(10));
+        f.setPadding(dp(40), dp(12), dp(40), dp(12));
         f.setBackground(footerBg());
 
         LinearLayout left = new LinearLayout(this);
@@ -666,10 +666,7 @@ public class MainActivity extends Activity {
         b.setOnFocusChangeListener((v, focused) -> {
             b.setBackground(footBtnBg(focused));
             b.setPadding(dp(20), dp(10), dp(20), dp(10));
-                        b.animate().setStartDelay(0).scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
-                    .setDuration(170).start();
-        });
+                    });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.leftMargin = dp(12);
         f.addView(b, lp);

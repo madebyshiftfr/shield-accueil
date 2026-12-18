@@ -219,7 +219,8 @@ public class MainActivity extends Activity {
             getWindow().getDecorView().post(this::playIntro);
         }
         if (!prefs.getString("tmdb_key", "").isEmpty()
-                && System.currentTimeMillis() - prefs.getLong("news_ts", 0) > NEWS_EVERY_MS) {
+                && (prefs.getInt("news_ver", 0) < 2
+                || System.currentTimeMillis() - prefs.getLong("news_ts", 0) > NEWS_EVERY_MS)) {
             fetchNews();
         }
         if (System.currentTimeMillis() - lastUpdateCheck > UPDATE_CHECK_EVERY_MS) {
@@ -985,20 +986,36 @@ public class MainActivity extends Activity {
         void applyNews() {
             if (!big || poster == null) return;
             boolean ok = false;
-            String title = prefs.getString("news_title_" + slot, "");
-            File f = new File(getFilesDir(), "news_" + slot + ".jpg");
-            if (NEWS_PROVIDER[slot] > 0 && !prefs.getString("tmdb_key", "").isEmpty()
-                    && !prefs.contains("slot" + slot) && !title.isEmpty() && f.exists()) {
-                Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
-                if (bmp != null) {
-                    poster.setImageBitmap(bmp);
-                    sub.setText("Nouveau · " + title);
-                    ok = true;
+            boolean withSub = true;
+            boolean hasKey = !prefs.getString("tmdb_key", "").isEmpty();
+            if (hasKey && !prefs.contains("slot" + slot)) {
+                if (NEWS_PROVIDER[slot] <= 0) {
+                    // SmartTube : image fixe livrée dans l'appli (assets/smarttube.jpg), sans lien avec TMDB.
+                    try (InputStream in = getAssets().open("smarttube.jpg")) {
+                        Bitmap bmp = BitmapFactory.decodeStream(in);
+                        if (bmp != null) {
+                            poster.setImageBitmap(bmp);
+                            ok = true;
+                            withSub = false;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                } else {
+                    String title = prefs.getString("news_title_" + slot, "");
+                    File f = new File(getFilesDir(), "news_" + slot + ".jpg");
+                    if (!title.isEmpty() && f.exists()) {
+                        Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+                        if (bmp != null) {
+                            poster.setImageBitmap(bmp);
+                            sub.setText("Nouveau · " + title);
+                            ok = true;
+                        }
+                    }
                 }
             }
             poster.setVisibility(ok ? VISIBLE : GONE);
             scrim.setVisibility(ok ? VISIBLE : GONE);
-            sub.setVisibility(ok ? VISIBLE : GONE);
+            sub.setVisibility(ok && withSub ? VISIBLE : GONE);
             if (!ok) poster.setImageDrawable(null);
         }
 
@@ -1431,14 +1448,15 @@ public class MainActivity extends Activity {
     private void fetchNews() {
         final String key = prefs.getString("tmdb_key", "");
         if (key.isEmpty()) return;
-        prefs.edit().putLong("news_ts", System.currentTimeMillis()).apply();
+        prefs.edit().putLong("news_ts", System.currentTimeMillis()).putInt("news_ver", 2).apply();
         new Thread(() -> {
             String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
             int day = (int) (System.currentTimeMillis() / 86400000L);
             boolean failed = false;
             for (int slot = 0; slot < 4; slot++) {
-                if (NEWS_PROVIDER[slot] <= 0) continue;
                 try {
+                    if (NEWS_PROVIDER[slot] <= 0) continue; // SmartTube : image fixe fournie avec l'appli
+                    final boolean trend = false;
                     String json = httpGet("https://api.themoviedb.org/3/discover/movie?api_key=" + key
                             + "&language=fr-FR&watch_region=FR&with_watch_providers=" + NEWS_PROVIDER[slot]
                             + "&with_watch_monetization_types=flatrate&sort_by=primary_release_date.desc"
@@ -1456,7 +1474,9 @@ public class MainActivity extends Activity {
                     try (FileOutputStream fo = new FileOutputStream(out)) {
                         fo.write(img);
                     }
-                    prefs.edit().putString("news_title_" + slot, pick.optString("title", "")).apply();
+                    String ttl = pick.optString("title", pick.optString("name", ""));
+                    prefs.edit().putString("news_title_" + slot, ttl)
+                            .putString("news_kind_" + slot, trend ? "Tendance" : "Nouveau").apply();
                     final int s2 = slot;
                     runOnUiThread(() -> tiles[s2].applyNews());
                 } catch (Exception e) {

@@ -19,6 +19,9 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -139,7 +142,7 @@ public class MainActivity extends Activity {
     private final Tile[] tiles = new Tile[SLOT_COUNT];
     private TextView clockView;
     private TextView dateView;
-    private TextView weatherView;
+    private WeatherPill weatherView;
     private TextView updateBadge;
     private View sleepOverlay;
     private GradientDrawable glowDrawable;
@@ -407,11 +410,11 @@ public class MainActivity extends Activity {
         bar.addView(clockCol);
 
         // La météo : un appui ouvre le choix de la ville.
-        weatherView = new TextView(this);
+        weatherView = new WeatherPill(this);
         weatherView.setTextColor(Color.WHITE);
         weatherView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         weatherView.setSingleLine(true);
-        weatherView.setPadding(dp(14), dp(7), dp(14), dp(7));
+        weatherView.setPadding(dp(16), dp(8), dp(18), dp(8));
         weatherView.setBackground(grad(Color.parseColor("#2B6CB0"), 100));
         weatherView.setForeground(ring(100));
         weatherView.setFocusable(true);
@@ -431,6 +434,159 @@ public class MainActivity extends Activity {
         addPill(bar, "Mise à jour", R.drawable.ic_lc_refresh_cw, 0xFFDCE2EC, true, v -> checkUpdate(false));
         addPill(bar, "Veille", R.drawable.ic_lc_moon, 0xFFDCE2EC, false, v -> sleepDialog());
         return bar;
+    }
+
+    /** Pastille météo : un petit décor animé (soleil, nuages, pluie, neige, étoiles, éclairs) derrière le texte. */
+    private class WeatherPill extends TextView {
+        private int code = 2;
+        private boolean day = true;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clip = new Path();
+        private Shader sunGlow;
+
+        WeatherPill(Context c) {
+            super(c);
+            p.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        void setScene(int code, boolean day) {
+            this.code = code;
+            this.day = day;
+            invalidate();
+        }
+
+        private float fract(float v) { return v - (float) Math.floor(v); }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            clip.reset();
+            clip.addRoundRect(new RectF(0, 0, w, h), h / 2f, h / 2f, Path.Direction.CW);
+            sunGlow = new RadialGradient(0, 0, dp(34), new int[]{0x99FFE9A0, 0x33FFC857, 0x00FFC857},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+        }
+
+        private void cloud(Canvas c, float x, float y, float s, int color) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(color);
+            c.drawCircle(x, y, 7 * s, p);
+            c.drawCircle(x + 9 * s, y - 4 * s, 9 * s, p);
+            c.drawCircle(x + 20 * s, y, 7 * s, p);
+            c.drawRoundRect(new RectF(x - 7 * s, y - 1 * s, x + 27 * s, y + 7 * s), 7 * s, 7 * s, p);
+        }
+
+        private void drift(Canvas c, int w, float t, float speed, float off, float y, float s, int color) {
+            float cw = 34 * s * dp(1);
+            float x = ((t * speed * dp(1) + off * w) % (w + cw * 2)) - cw;
+            cloud(c, x, y, s * dp(1), color);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w > 0 && h > 0) {
+                float t = (System.currentTimeMillis() % 1000000L) / 1000f;
+                c.save();
+                c.clipPath(clip);
+                scene(c, w, h, t);
+                c.restore();
+                postInvalidateDelayed(60);
+            }
+            super.onDraw(c);
+        }
+
+        private void scene(Canvas c, int w, int h, float t) {
+            boolean clear = code == 0 || code == 1;
+            boolean partly = code == 1 || code == 2;
+            boolean rain = code >= 51 && code <= 67 || code >= 80 && code <= 82 || code >= 95;
+            boolean snow = code >= 71 && code <= 77 || code >= 85 && code <= 86;
+            boolean fog = code == 45 || code == 48;
+            boolean heavyCloud = code == 3 || rain || snow || fog;
+
+            // Soleil : halo qui respire + rayons qui tournent très lentement.
+            if (day && (clear || partly)) {
+                float cx = w - dp(26), cy = h * 0.45f;
+                float pulse = 1f + 0.06f * (float) Math.sin(t * 1.2f);
+                c.save();
+                c.translate(cx, cy);
+                c.scale(pulse, pulse);
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(sunGlow);
+                c.drawCircle(0, 0, dp(34), p);
+                p.setShader(null);
+                c.restore();
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1.6f));
+                p.setColor(0x55FFF1B8);
+                for (int i = 0; i < 10; i++) {
+                    double a = t * 0.12 + i * Math.PI / 5;
+                    float r0 = dp(11), r1 = dp(i % 2 == 0 ? 20 : 16);
+                    c.drawLine(cx + (float) Math.cos(a) * r0, cy + (float) Math.sin(a) * r0,
+                            cx + (float) Math.cos(a) * r1, cy + (float) Math.sin(a) * r1, p);
+                }
+            }
+            // Nuit dégagée : étoiles qui scintillent.
+            if (!day && (clear || partly) ) {
+                p.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 12; i++) {
+                    float x = fract(i * 0.6180339f + 0.13f) * w;
+                    float y = fract(i * 0.3819660f + 0.29f) * h;
+                    float a = 0.25f + 0.55f * (0.5f + 0.5f * (float) Math.sin(t * 1.6f + i * 1.7f));
+                    p.setColor(Color.argb((int) (a * 255), 255, 255, 255));
+                    c.drawCircle(x, y, dp(i % 3 == 0 ? 1.4f : 0.9f), p);
+                }
+            }
+            // Nuages qui dérivent.
+            if (partly) {
+                drift(c, w, t, 4f, 0.15f, h * 0.35f, 0.8f, 0x30FFFFFF);
+                drift(c, w, t, 2.5f, 0.65f, h * 0.7f, 0.6f, 0x24FFFFFF);
+            }
+            if (heavyCloud) {
+                int col = rain || code >= 95 ? 0x40C8D2E0 : 0x33FFFFFF;
+                drift(c, w, t, 3.5f, 0.0f, h * 0.30f, 0.9f, col);
+                drift(c, w, t, 2.2f, 0.45f, h * 0.55f, 1.1f, col);
+                drift(c, w, t, 3.0f, 0.8f, h * 0.35f, 0.8f, col);
+            }
+            // Brouillard : bandes translucides.
+            if (fog) {
+                p.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 3; i++) {
+                    float x = (float) Math.sin(t * 0.25f + i * 2f) * dp(10);
+                    p.setColor(0x22FFFFFF);
+                    c.drawRoundRect(new RectF(x - dp(10), h * (0.15f + 0.28f * i), w + dp(10) + x, h * (0.15f + 0.28f * i) + dp(5)), dp(3), dp(3), p);
+                }
+            }
+            // Pluie.
+            if (rain) {
+                int n = code >= 61 && code != 51 && code != 53 ? 20 : 11;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1.2f));
+                p.setColor(0x80D6E8FF);
+                for (int i = 0; i < n; i++) {
+                    float ph = fract(t * 1.1f + i * 0.37f);
+                    float x = fract(i * 0.7548776f + 0.1f) * w + ph * dp(4);
+                    float y = ph * (h + dp(8)) - dp(4);
+                    c.drawLine(x, y, x - dp(1.6f), y + dp(6), p);
+                }
+            }
+            // Éclairs : un flash rapide de temps en temps.
+            if (code >= 95) {
+                float f = fract(t / 7f);
+                if (f < 0.04f || (f > 0.07f && f < 0.095f)) {
+                    c.drawColor(0x40FFFFFF);
+                }
+            }
+            // Neige.
+            if (snow) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xCCFFFFFF);
+                for (int i = 0; i < 16; i++) {
+                    float ph = fract(t * 0.22f + i * 0.31f);
+                    float x = fract(i * 0.6180339f + 0.2f) * w + (float) Math.sin(t * 1.3f + i) * dp(4);
+                    c.drawCircle(x, ph * (h + dp(6)) - dp(3), dp(i % 3 == 0 ? 1.8f : 1.2f), p);
+                }
+            }
+        }
     }
 
     /** Bouton rond en verre : seule l'icône est visible, le nom se déplie quand il a le focus. */
@@ -1596,6 +1752,7 @@ public class MainActivity extends Activity {
         weatherView.setText(cached.isEmpty() ? "--°  " + cityName() : cached);
         weatherView.setBackground(grad(prefs.getInt("weather_color", 0xFF2B6CB0), 100));
         setWeatherIcon(prefs.getInt("weather_icon", R.drawable.ic_lc_cloud_sun));
+        weatherView.setScene(prefs.getInt("weather_code", 2), prefs.getBoolean("weather_day", true));
     }
 
     private void fetchWeather() {
@@ -1640,8 +1797,8 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                     fc.setLength(0);
                 }
-                prefs.edit().putString("weather", text).putInt("weather_color", wcolor).putInt("weather_icon", wicon).putString("forecast", fc.toString()).apply();
-                runOnUiThread(() -> { weatherView.setText(text); weatherView.setBackground(grad(wcolor, 100)); setWeatherIcon(wicon); });
+                prefs.edit().putString("weather", text).putInt("weather_color", wcolor).putInt("weather_icon", wicon).putInt("weather_code", code).putBoolean("weather_day", day).putString("forecast", fc.toString()).apply();
+                runOnUiThread(() -> { weatherView.setText(text); weatherView.setBackground(grad(wcolor, 100)); setWeatherIcon(wicon); weatherView.setScene(code, day); });
             } catch (Exception e) {
                 lastWeather = System.currentTimeMillis() - WEATHER_EVERY_MS + 5 * 60 * 1000L; // on réessaie dans 5 min
             }

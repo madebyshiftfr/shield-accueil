@@ -586,7 +586,7 @@ public class MainActivity extends Activity {
         f.setOrientation(LinearLayout.HORIZONTAL);
         f.setGravity(Gravity.CENTER_VERTICAL);
         f.setClipChildren(false);
-        f.setPadding(dp(40), dp(9), dp(40), dp(9));
+        f.setPadding(dp(40), dp(10), dp(40), dp(10));
         f.setBackground(footerBg());
 
         LinearLayout left = new LinearLayout(this);
@@ -650,11 +650,11 @@ public class MainActivity extends Activity {
         TextView b = new TextView(this);
         b.setText(text);
         b.setTextColor(0xFFE6EAF2);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         b.setTypeface(font(R.font.nunito_semibold));
         b.setSingleLine(true);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(12), dp(7), dp(12), dp(7));
+        b.setPadding(dp(20), dp(10), dp(20), dp(10));
         b.setBackground(footBtnBg(false));
         b.setFocusable(true);
         b.setClickable(true);
@@ -667,7 +667,7 @@ public class MainActivity extends Activity {
                     .setDuration(170).start();
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.leftMargin = dp(8);
+        lp.leftMargin = dp(12);
         f.addView(b, lp);
     }
 

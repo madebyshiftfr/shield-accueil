@@ -646,13 +646,7 @@ public class MainActivity extends Activity {
                 new int[]{withAlpha(accent, 0x55), withAlpha(accent, 0x1A)});
         base.setCornerRadius(dp(100));
         base.setStroke(dp(1), withAlpha(accent, 0x80));
-        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x40FFFFFF, 0x00FFFFFF});
-        gloss.setCornerRadius(dp(100));
-        LayerDrawable ld = new LayerDrawable(new Drawable[]{base, gloss});
-        ld.setLayerHeight(1, dp(16));
-        ld.setLayerGravity(1, Gravity.TOP);
-        b.setBackground(ld);
+        b.setBackground(new LayerDrawable(new Drawable[]{base, gloss(100, 0x40)}));
         b.setForeground(ring(100));
         b.setFocusable(true);
         b.setClickable(true);
@@ -1559,13 +1553,15 @@ public class MainActivity extends Activity {
         if (dashed) g.setStroke(dp(2), 0x40FFFFFF, dp(6), dp(4));
         else g.setStroke(dp(1), 0x33FFFFFF);
         if (dashed) return g;
-        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x38FFFFFF, 0x00FFFFFF});
-        gloss.setCornerRadius(dp(radiusDp));
-        LayerDrawable ld = new LayerDrawable(new Drawable[]{g, gloss});
-        ld.setLayerHeight(1, dp(radiusDp * 3));
-        ld.setLayerGravity(1, Gravity.TOP);
-        return ld;
+        return new LayerDrawable(new Drawable[]{g, gloss(radiusDp, 0x38)});
+    }
+
+    /** Reflet glossy : blanc en haut, il s'estompe avant le milieu. Aucune hauteur imposée, donc aucun effet sur la taille de la vue. */
+    private GradientDrawable gloss(int radiusDp, int topAlpha) {
+        GradientDrawable gl = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{(topAlpha << 24) | 0xFFFFFF, 0x00FFFFFF, 0x00FFFFFF});
+        gl.setCornerRadius(dp(radiusDp));
+        return gl;
     }
 
     private static int withAlpha(int c, int a) {

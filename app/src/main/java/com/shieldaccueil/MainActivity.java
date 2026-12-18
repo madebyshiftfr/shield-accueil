@@ -139,6 +139,8 @@ public class MainActivity extends Activity {
     private final Tile[] tiles = new Tile[SLOT_COUNT];
     private TextView clockView;
     private TextView dateView;
+    private TextView saintView;
+    private String[] saints;
     private TextView weatherView;
     private TextView updateBadge;
     private View sleepOverlay;
@@ -165,6 +167,30 @@ public class MainActivity extends Activity {
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.FRENCH);
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE d MMMM", Locale.FRENCH);
 
+    private static final int[] DAYS_BEFORE = {0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335};
+
+    /** Fête du jour, lue dans assets/saints.txt (une ligne par jour, calendrier bissextile). */
+    private String saintOfDay(Date now) {
+        try {
+            if (saints == null) {
+                java.io.BufferedReader r = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(getAssets().open("saints.txt"), "UTF-8"));
+                java.util.ArrayList<String> l = new java.util.ArrayList<>();
+                String line;
+                while ((line = r.readLine()) != null) l.add(line);
+                r.close();
+                saints = l.toArray(new String[0]);
+            }
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.setTime(now);
+            int i = DAYS_BEFORE[c.get(java.util.Calendar.MONTH)] + c.get(java.util.Calendar.DAY_OF_MONTH) - 1;
+            String n = saints[i];
+            return "Fête du jour : " + n;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -172,6 +198,7 @@ public class MainActivity extends Activity {
             clockView.setText(timeFmt.format(now));
             String d = dateFmt.format(now);
             dateView.setText(d.substring(0, 1).toUpperCase(Locale.FRENCH) + d.substring(1));
+            saintView.setText(saintOfDay(now));
             if (System.currentTimeMillis() - lastWeather > WEATHER_EVERY_MS) {
                 fetchWeather();
             }
@@ -404,6 +431,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(-2, -2);
         dateLp.topMargin = dp(2);
         clockCol.addView(dateView, dateLp);
+        saintView = new TextView(this);
+        saintView.setTextColor(Color.parseColor("#6F7A8A"));
+        saintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        saintView.setSingleLine(true);
+        LinearLayout.LayoutParams saintLp = new LinearLayout.LayoutParams(-2, -2);
+        saintLp.topMargin = dp(1);
+        clockCol.addView(saintView, saintLp);
         bar.addView(clockCol);
 
         // La météo : un appui ouvre le choix de la ville.

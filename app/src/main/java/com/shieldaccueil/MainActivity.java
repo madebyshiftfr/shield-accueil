@@ -1628,6 +1628,20 @@ public class MainActivity extends Activity {
         info.setTextColor(0xFFB8C0CC);
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         box.addView(info, new LinearLayout.LayoutParams(-1, -2));
+        StringBuilder st = new StringBuilder();
+        for (int i = 0; i < 4; i++) {
+            if (NEWS_PROVIDER[i] <= 0) continue;
+            String v = prefs.getString("news_status_" + i, "");
+            if (!v.isEmpty()) st.append(BIG_NAME[i]).append(" : ").append(v).append('\n');
+        }
+        if (st.length() > 0) {
+            TextView stat = new TextView(this);
+            stat.setText("Dernière recherche :\n" + st);
+            stat.setTextColor(0xFF8FA0B8);
+            stat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            stat.setPadding(0, dp(8), 0, dp(4));
+            box.addView(stat, new LinearLayout.LayoutParams(-1, -2));
+        }
         final EditText input = new EditText(this);
         input.setHint("Clé API TMDB");
         input.setSingleLine(true);
@@ -1661,7 +1675,13 @@ public class MainActivity extends Activity {
                         + "&primary_release_date.lte=" + today + "&vote_count.gte=5",
                 String.format(base, "tv") + "&sort_by=first_air_date.desc"
                         + "&first_air_date.lte=" + today + "&vote_count.gte=5",
-                String.format(base, "movie") + "&sort_by=popularity.desc"
+                String.format(base, "movie") + "&sort_by=popularity.desc",
+                String.format(base, "tv") + "&sort_by=popularity.desc",
+                // Dernier recours : sans région (certains catalogues ne sont pas déclarés pour la France).
+                "https://api.themoviedb.org/3/discover/movie?api_key=" + key + "&language=fr-FR&with_watch_providers="
+                        + provider + "&sort_by=popularity.desc",
+                "https://api.themoviedb.org/3/discover/tv?api_key=" + key + "&language=fr-FR&with_watch_providers="
+                        + provider + "&sort_by=popularity.desc"
         };
         Exception last = null;
         for (String u : urls) {
@@ -1695,6 +1715,7 @@ public class MainActivity extends Activity {
                 try {
                     List<JSONObject> ok = findNews(key, NEWS_PROVIDER[slot], today);
                     if (ok.isEmpty()) {
+                        prefs.edit().putString("news_status_" + slot, "aucun résultat").apply();
                         if (missing.length() > 0) missing.append(", ");
                         missing.append(BIG_NAME[slot]);
                         continue;
@@ -1706,10 +1727,13 @@ public class MainActivity extends Activity {
                         fo.write(img);
                     }
                     String ttl = pick.optString("title", pick.optString("name", ""));
-                    prefs.edit().putString("news_title_" + slot, ttl).putString("news_kind_" + slot, "Nouveau").apply();
+                    prefs.edit().putString("news_title_" + slot, ttl).putString("news_kind_" + slot, "Nouveau")
+                            .putString("news_status_" + slot, "OK : " + ttl).apply();
                     final int s2 = slot;
                     runOnUiThread(() -> tiles[s2].applyNews());
                 } catch (Exception e) {
+                    prefs.edit().putString("news_status_" + slot, "erreur : " + e.getClass().getSimpleName()
+                            + " " + String.valueOf(e.getMessage())).apply();
                     netFail = true;
                     if (missing.length() > 0) missing.append(", ");
                     missing.append(BIG_NAME[slot]);
